@@ -79,11 +79,37 @@ def theora_movies(game, ffmpeg):
     encode = ["-c:v", "libtheora", "-q:v", "9", "-c:a", "libvorbis", "-ar", "44100", "-ac", "2"]
     source = ["-i", str(game / "tone.avi")]
     subprocess.run([*cmd, *source, *encode, str(ogg)], check=True, timeout=30)
-    subprocess.run([*cmd, "-i", str(ogg), "-c", "copy", str(mkv)], check=True, timeout=30)
+    # Keep the comment edit below independent of Matroska's track checksum.
+    subprocess.run([*cmd, "-i", str(ogg), "-c", "copy", "-write_crc32", "0", str(mkv)],
+                   check=True, timeout=30)
     long_ogg = game / "long.ogv"
     subprocess.run([*cmd, "-stream_loop", "-1", *source, "-t", "10", *encode, str(long_ogg)],
                    check=True, timeout=30)
     return ogg, mkv, long_ogg
+
+
+def theora_recovery_movies(ogg, mkv, ffmpeg):
+    """Produce a video-only clip, an incomplete stream and a recoverable header error."""
+    silent = ogg.with_name("silent.ogv")
+    subprocess.run([str(ffmpeg), "-nostdin", "-loglevel", "error", "-n", "-i", str(ogg),
+                    "-map", "0:v:0", "-c:v", "copy", str(silent)], check=True, timeout=30)
+    # Keep only the identification page, without the comment or setup packets.
+    data = silent.read_bytes()
+    page = data[:data.index(b"OggS", 4)]
+    if not page.startswith(b"OggS") or b"\x80theora" not in page:
+        raise ValueError("expected a Theora identification page")
+    broken = ogg.with_name("broken.ogv")
+    broken.write_bytes(page)
+
+    # libtheora requires the comment signature. FFmpeg can still use the
+    # identification and setup packets with the original audio and video.
+    data = mkv.read_bytes()
+    signature = b"\x81theora"
+    if data.count(signature) != 1:
+        raise ValueError("expected one Theora comment header")
+    fallback = mkv.with_name("bad-comment.mkv")
+    fallback.write_bytes(data.replace(signature, b"\x81Theora"))
+    return silent, broken, fallback
 
 
 def compressed_movie(game, ffmpeg, seconds, *, half_rate=False):

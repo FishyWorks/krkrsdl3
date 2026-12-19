@@ -12,7 +12,7 @@ import zlib
 from pathlib import Path
 from tempfile import mkdtemp
 
-from movie_fixture import compressed_movie, generate, theora_movies
+from movie_fixture import compressed_movie, generate, theora_movies, theora_recovery_movies
 from run import read_text
 
 TESTS = Path(__file__).resolve().parent
@@ -43,8 +43,7 @@ def resources(game):
     (game / "mini.lz4").write_bytes(lz4 + size + psb + bytes(4))
 
 
-def verify_audio(dest, report, seconds, seek_ms=0):
-    # Measure cadence relative to the first pulse, not speaker/display latency.
+def audio_pulses(dest):
     log = read_text(dest / "console.log")
     if "format=S16LE channels=2 freq=44100" not in log:
         raise RuntimeError(f"unexpected SDL disk audio format in {dest}")
@@ -61,7 +60,12 @@ def verify_audio(dest, report, seconds, seek_ms=0):
             last = i
     # AAC can leave a few ringing samples at the end of a clip. A 50 ms
     # marker contains about 2,100 loud samples, even after encoding.
-    tones = [round(i * 1000 / 44100) for i, count in bursts if count >= 220]
+    return [round(i * 1000 / 44100) for i, count in bursts if count >= 220]
+
+
+def verify_audio(dest, report, seconds, seek_ms=0):
+    # Measure cadence relative to the first pulse, not speaker/display latency.
+    tones = audio_pulses(dest)
     flashes = [int(ms) for ms in re.findall(r"(\d+)ms FLASH", report)]
     print(f"video flashes {len(flashes)} {flashes[:4]} ms, audio pulses {len(tones)} {tones[:4]} ms")
     expected = sum(t >= seek_ms for t in range(0, seconds * 1000, 500))
@@ -75,7 +79,7 @@ def verify_audio(dest, report, seconds, seek_ms=0):
 
 
 def run(exe, game, dest, scenario, *extra, save=None, renderer="software", seconds=2, seek_ms=0,
-        decoder=None):
+        decoder=None, opens=1):
     print(f"Running {dest.name}", flush=True)
     dest.mkdir()
     save = save or dest / "saves"
@@ -91,7 +95,7 @@ def run(exe, game, dest, scenario, *extra, save=None, renderer="software", secon
     env = os.environ.copy()
     if renderer == "software":
         cmd.append("--dummy")
-    if scenario == "audio":
+    if scenario in ("audio", "movie-exit"):
         # run.py's --nosound removes -silent. Route audio to disk, never speakers.
         cmd.extend(["--nosound", "--arg", f"seconds={seconds}", "--arg", f"seekms={seek_ms}"])
         env.update(SDL_AUDIO_DRIVER="disk", SDL_AUDIO_DISK_OUTPUT_FILE=str(dest / "audio.raw"))
@@ -105,8 +109,8 @@ def run(exe, game, dest, scenario, *extra, save=None, renderer="software", secon
     if decoder:
         log = read_text(dest / "console.log")
         routes = re.findall(r"Movie: demuxer=(\w+) video=(\w+) codec=(\w+)", log)
-        if not routes or set(routes) != {("ffmpeg", decoder, "theora")}:
-            raise RuntimeError(f"expected FFmpeg demuxer and {decoder} decoder, got {routes} in {dest}")
+        if routes != [("ffmpeg", decoder, "theora")] * opens:
+            raise RuntimeError(f"expected {opens} FFmpeg / {decoder} routes, got {routes} in {dest}")
         print(f"Movie routes: {routes}")
     if renderer != "software":
         log = read_text(dest / "console.log")
@@ -115,6 +119,8 @@ def run(exe, game, dest, scenario, *extra, save=None, renderer="software", secon
             raise RuntimeError(f"{renderer} backend unconfirmed, see {dest / 'console.log'}")
     if scenario == "audio":
         verify_audio(dest, report, seconds, seek_ms)
+    if scenario == "movie-exit" and not audio_pulses(dest):
+        raise RuntimeError(f"no audio pulse before exit in {dest}")
     if scenario == "storage" and not (dest / "test.pbd").read_bytes().startswith(b"KBAD100\0"):
         raise RuntimeError(f"unexpected binary dictionary signature in {dest}")
 
@@ -167,7 +173,14 @@ def main():
     if args.ffmpeg:
         if args.theora_decoder:
             ogg, mkv, long_ogg = theora_movies(game, args.ffmpeg)
-            attempt("ogv", "movie", "--arg", f"clip={ogg.name}", decoder=args.theora_decoder)
+            silent, broken, fallback = theora_recovery_movies(ogg, mkv, args.ffmpeg)
+            for clip in (ogg, mkv, long_ogg, silent, broken, fallback):
+                print(clip.name, hashlib.sha256(clip.read_bytes()).hexdigest())
+            attempt("ogv", "movie", "--arg", f"clip={ogg.name}", decoder=args.theora_decoder, opens=2)
+            attempt("ogv-recovery", "movie", "--arg", f"clip={broken.name}", decoder=args.theora_decoder, opens=3)
+            attempt("ogv-exit", "movie-exit", "--arg", f"clip={long_ogg.name}", decoder=args.theora_decoder,
+                    seconds=10)
+            attempt("mkv-fallback", "audio", "--arg", f"clip={fallback.name}", decoder="ffmpeg")
             for name, clip, seconds, target in (("ogv", ogg, 2, 1200), ("mkv", mkv, 2, 1200),
                                                 ("ogv-long", long_ogg, 10, 7200)):
                 for mode, start in (("audio", 0), ("seek", target)):

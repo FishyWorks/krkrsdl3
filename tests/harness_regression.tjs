@@ -57,11 +57,11 @@ function movieCase() {
         vid.close();
         file = "silent.avi";
     }
-    if (file == "invalid.avi") {
+    if (file == "invalid.avi" || file == "broken.ogv") {
         var rejected = false;
         try { vid.open(file); } catch (err) { rejected = true; }
         check(rejected, "invalid input rejected");
-        file = "silent.avi";
+        file = file == "broken.ogv" ? "silent.ogv" : "silent.avi";
     }
     vid.open(file);
     var width = file == "bgr.avi" ? 81 : 80;
@@ -104,11 +104,20 @@ function movieCase() {
     while (global.movieStatus == "play" && System.getTickCount() < until) AutoTest.pump(1);
     check(global.movieStatus == "stop", "end of stream");
     vid.close();
+    if (file == "silent.ogv") {
+        vid.open(file);
+        vid.play();
+        pump(180);
+        check(global.movieStatus == "play" && vid.position > 0, "playing after reopen");
+        vid.close();
+        check(global.movieStatus == "unload", "close during playback");
+    }
     vid.open(file);
     vid.play();
     pump(120);
     check(global.movieStatus == "play" && vid.position < 800, "reopen");
-    if (file == "silent.avi") {
+    var pauseOnClose = file == "silent.avi" || file == "silent.ogv";
+    if (pauseOnClose) {
         vid.pause();
         paused = vid.position;
         pump(120);
@@ -116,10 +125,10 @@ function movieCase() {
     }
     vid.close();
     invalidate vid;
-    check(global.movieStatus == "unload", file == "silent.avi" ? "close while paused" : "close during playback");
+    check(global.movieStatus == "unload", pauseOnClose ? "close while paused" : "close during playback");
 }
 
-function audioCase() {
+function audioCase(quitPlaying) {
     var file = System.getArgument("-clip");
     var seconds = +System.getArgument("-seconds");
     var child = new Layer(win, layer);
@@ -135,6 +144,14 @@ function audioCase() {
     var seekms = +System.getArgument("-seekms");
     if (seekms > 0) vid.position = seekms;
     vid.play();
+    if (quitPlaying) {
+        pump(350);
+        check(global.movieStatus == "play" && vid.position > 0 && child.imageWidth == 80,
+              "quit during playback");
+        // Keep the overlay alive until AutoTest.quit() shuts down the engine.
+        global.activeMovie = vid;
+        return;
+    }
     var lit = false;
     var until = System.getTickCount() + seconds * 1000 + 2000;
     while (System.getTickCount() < until) {
@@ -367,7 +384,7 @@ try {
     AutoTest.pump(3);
     var scenario = System.getArgument("-scenario");
     if (scenario == "movie") movieCase();
-    else if (scenario == "audio") audioCase();
+    else if (scenario == "audio" || scenario == "movie-exit") audioCase(scenario == "movie-exit");
     else if (scenario == "transition") transitionCase();
     else if (scenario == "kag") kagCase();
     else if (scenario == "windows") windowsCase();

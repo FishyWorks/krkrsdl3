@@ -54,6 +54,12 @@ python -B tests/regression.py --exe out/theora/Release/krkrsdl3.exe --ffmpeg ffm
 
 两秒短片应有四组闪光和提示音，跳到 1200 ms 后只剩一组。十秒 Ogg 应有二十组，跳到 7200 ms 后只剩五组。两种片长都按 100 ms 的节奏偏差上限检查。此项测试不适用于 `--media-foundation`。
 
+脚本打印每份 Theora 样片的 SHA-256。以下三项检查失败恢复和退出行为。
+
+- `ogv-recovery` 只保留 Ogg 首个识别页，要求打开失败。随后用同一播放器三次打开无音轨 Ogg，分别播放到片尾、播放中关闭、暂停后关闭。三次都要命中指定解码器。
+- `mkv-fallback` 仅改动 Matroska 内 Theora 注释头签名的一个字节。启用独立解码时，正常样片应选 libtheora，损坏样片应回退到 FFmpeg，仍有四组闪光和提示音。默认构建的两份样片都应选 FFmpeg。
+- `ogv-exit` 在十秒有声 Ogg 播放期间直接请求退出。检查已有画面和磁盘音频提示，进程须在超时前正常结束。
+
 ---
 
 ## 0. 编译开关
