@@ -1,4 +1,4 @@
-"""Generate AVI fixtures and optionally transcode them to H.264/AAC."""
+"""Generate AVI fixtures and optionally transcode them for movie tests."""
 import struct
 import subprocess
 from pathlib import Path
@@ -69,6 +69,21 @@ def generate(game, media_foundation=False):
     (game / "bgr.avi").write_bytes(movie(False, b"DIB "))
     invalid = "invalid-mf.avi" if media_foundation else "invalid.avi"
     (game / invalid).write_bytes(b"invalid movie fixture")
+
+
+def theora_movies(game, ffmpeg):
+    """Exercise Ogg and Matroska header packing with the same Theora packets."""
+    ogg = game / "tone.ogv"
+    mkv = game / "tone.mkv"
+    cmd = [str(ffmpeg), "-nostdin", "-loglevel", "error", "-n"]
+    encode = ["-c:v", "libtheora", "-q:v", "9", "-c:a", "libvorbis", "-ar", "44100", "-ac", "2"]
+    source = ["-i", str(game / "tone.avi")]
+    subprocess.run([*cmd, *source, *encode, str(ogg)], check=True, timeout=30)
+    subprocess.run([*cmd, "-i", str(ogg), "-c", "copy", str(mkv)], check=True, timeout=30)
+    long_ogg = game / "long.ogv"
+    subprocess.run([*cmd, "-stream_loop", "-1", *source, "-t", "10", *encode, str(long_ogg)],
+                   check=True, timeout=30)
+    return ogg, mkv, long_ogg
 
 
 def compressed_movie(game, ffmpeg, seconds, *, half_rate=False):

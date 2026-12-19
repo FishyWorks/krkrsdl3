@@ -66,7 +66,7 @@ function movieCase() {
     vid.open(file);
     var width = file == "bgr.avi" ? 81 : 80;
     check(vid.originalWidth == width && vid.originalHeight == 48 && vid.totalTime == 2000, "dimensions and duration");
-    check(vid.numberOfAudioStream == (file == "tone.avi" || file == "compressed-2.mp4" ? 1 : 0), "audio stream count");
+    check(vid.numberOfAudioStream == (file == "tone.avi" || file == "compressed-2.mp4" || file == "tone.ogv" ? 1 : 0), "audio stream count");
     vid.visible = true;
     vid.play();
     var until = System.getTickCount() + 2500;

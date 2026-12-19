@@ -42,6 +42,18 @@ FFmpeg 播放器还会检查 4 秒、10 fps 的 `mp4-tail`。低帧率会延长�
 
 `--soak` 需要同时指定 `--ffmpeg` 和 `--disk-audio`。它追加两分钟连续播放，要求闪光和提示音各 240 次，分别沿用相对首次提示的 100 ms 偏差上限。
 
+### Theora
+
+制片程序还需要 libtheora 和 libvorbis 编码器。对启用 `USE_THEORA` 的构建执行以下命令。测试默认构建时，替换程序路径并改用 `--theora-decoder ffmpeg`。
+
+```sh
+python -B tests/regression.py --exe out/theora/Release/krkrsdl3.exe --ffmpeg ffmpeg --disk-audio --theora-decoder theora
+```
+
+脚本用同一段 Theora/Vorbis 数据测试 Ogg 和 Matroska。每次打开影片都要在 `console.log` 中看到预期的解复用器、视频解码器和编码格式。启用独立解码时应为 `Movie: demuxer=ffmpeg video=theora codec=theora`。
+
+两秒短片应有四组闪光和提示音，跳到 1200 ms 后只剩一组。十秒 Ogg 应有二十组，跳到 7200 ms 后只剩五组。两种片长都按 100 ms 的节奏偏差上限检查。此项测试不适用于 `--media-foundation`。
+
 ---
 
 ## 0. 编译开关

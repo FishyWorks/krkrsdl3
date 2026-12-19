@@ -12,7 +12,7 @@ import zlib
 from pathlib import Path
 from tempfile import mkdtemp
 
-from movie_fixture import compressed_movie, generate
+from movie_fixture import compressed_movie, generate, theora_movies
 from run import read_text
 
 TESTS = Path(__file__).resolve().parent
@@ -74,7 +74,8 @@ def verify_audio(dest, report, seconds, seek_ms=0):
             raise RuntimeError(f"unexpected pulse cadence in {dest}: {drift} ms")
 
 
-def run(exe, game, dest, scenario, *extra, save=None, renderer="software", seconds=2, seek_ms=0):
+def run(exe, game, dest, scenario, *extra, save=None, renderer="software", seconds=2, seek_ms=0,
+        decoder=None):
     print(f"Running {dest.name}", flush=True)
     dest.mkdir()
     save = save or dest / "saves"
@@ -101,6 +102,12 @@ def run(exe, game, dest, scenario, *extra, save=None, renderer="software", secon
     print(report, end="")
     if result.returncode or not report.rstrip().endswith("ms DONE"):
         raise RuntimeError(f"exit={result.returncode}, see {dest / 'runner.log'}")
+    if decoder:
+        log = read_text(dest / "console.log")
+        routes = re.findall(r"Movie: demuxer=(\w+) video=(\w+) codec=(\w+)", log)
+        if not routes or set(routes) != {("ffmpeg", decoder, "theora")}:
+            raise RuntimeError(f"expected FFmpeg demuxer and {decoder} decoder, got {routes} in {dest}")
+        print(f"Movie routes: {routes}")
     if renderer != "software":
         log = read_text(dest / "console.log")
         marker = {"opengl": "OpenGL Version:", "vulkan": "Vulkan backend initialized:"}[renderer]
@@ -129,8 +136,12 @@ def main():
     parser.add_argument("--media-foundation", action="store_true",
                         help="test Windows native video (NV12, I420, BGR24 and null-layer recovery)")
     parser.add_argument("--ffmpeg", type=Path, help="FFmpeg CLI for optional H.264/AAC fixtures")
+    parser.add_argument("--theora-decoder", choices=["theora", "ffmpeg"],
+                        help="test Theora in Ogg and Matroska and require this video decoder")
     parser.add_argument("--soak", action="store_true", help="also play two minutes of H.264/AAC")
     args = parser.parse_args()
+    if args.theora_decoder and (not args.ffmpeg or not args.disk_audio or args.media_foundation):
+        parser.error("--theora-decoder requires --ffmpeg, --disk-audio and the FFmpeg demuxer")
     if args.soak and not (args.ffmpeg and args.disk_audio):
         parser.error("--soak requires --ffmpeg and --disk-audio")
     args.out.mkdir(parents=True, exist_ok=True)
@@ -154,6 +165,14 @@ def main():
     if args.disk_audio:
         attempt("audio", "audio", "--arg", "clip=tone.avi")
     if args.ffmpeg:
+        if args.theora_decoder:
+            ogg, mkv, long_ogg = theora_movies(game, args.ffmpeg)
+            attempt("ogv", "movie", "--arg", f"clip={ogg.name}", decoder=args.theora_decoder)
+            for name, clip, seconds, target in (("ogv", ogg, 2, 1200), ("mkv", mkv, 2, 1200),
+                                                ("ogv-long", long_ogg, 10, 7200)):
+                for mode, start in (("audio", 0), ("seek", target)):
+                    attempt(f"{name}-{mode}", "audio", "--arg", f"clip={clip.name}",
+                            decoder=args.theora_decoder, seconds=seconds, seek_ms=start)
         clip = compressed_movie(game, args.ffmpeg, 2)
         attempt("mp4", "movie", "--arg", f"clip={clip.name}")
         if args.disk_audio:

@@ -50,6 +50,17 @@ python -B tests/regression.py --exe $exe --disk-audio
 
 VS 2022 请改用表中的输出目录。测试报告位于 `out/regression-*/`。OpenGL、Vulkan、系统播放器和 H.264/AAC 长片测试的条件见[离屏测试说明](tests/autotest.md)。
 
+### 可选的 Theora 视频解码器
+
+默认由 FFmpeg 解码 Theora。若要优先使用 libtheora，在已准备好 vcpkg 的 PowerShell 中执行以下命令。
+
+```powershell
+cmake --preset "Windows Config MSVC 2026" -B out/theora -DUSE_THEORA=ON
+cmake --build out/theora --config Release
+```
+
+此选项会启用 vcpkg 的 `theora` 特性。FFmpeg 仍负责解复用和音频解码，必须保留 `USE_FFMPEG=ON`。若 libtheora 无法打开视频流，播放器会尝试 FFmpeg。如何确认实际选择见[Theora 回归](tests/autotest.md#theora)。
+
 ### 分步构建与 BPG 检查
 
 在已准备好 vcpkg 的 PowerShell 中执行。VS 2022 的预设名去掉末尾的 ` 2026`。

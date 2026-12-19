@@ -99,6 +99,13 @@ option(ENABLE_AUTOTEST "Build the offscreen AutoTest host (tests/autotest.md)" O
 # 视频解码后端: ON=FFmpeg, OFF=系统API(MediaFoundation/MediaCodec)
 # 感觉没必要禁用，OFF的实现基本没用༼ ༎ຶ ෴ ༎ຶ༽
 option(USE_FFMPEG "Use FFmpeg for video/audio decoding" ON)
+option(USE_THEORA "Prefer libtheora for Theora video streams demuxed by FFmpeg" OFF)
+if(USE_THEORA)
+    if(NOT USE_FFMPEG)
+        message(FATAL_ERROR "USE_THEORA requires USE_FFMPEG for demuxing")
+    endif()
+    list(APPEND VCPKG_MANIFEST_FEATURES theora)
+endif()
 # 图形后端编译选项
 option(USE_RENDER_GL "OpenGL 3.3+/OpenGLES 3.0+ backend" ON)
 option(USE_RENDER_VK "Vulkan backend" ON)
