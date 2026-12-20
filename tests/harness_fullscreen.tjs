@@ -1,0 +1,31 @@
+Plugins.link("autotest.dll");
+var out = System.getArgument("-at_out");
+var title = System.getArgument("-display-title");
+var report = "";
+var clicked = false;
+layer.onClick = function(x, y) {
+    clicked = x == 160 && y == 90;
+};
+win.caption = title;
+function finish() {
+    AutoTest.write(out + "/state.txt", report);
+    AutoTest.quit();
+}
+var timer = new Timer(this);
+timer.interval = 250;
+timer.onTimer = function() {
+    timer.enabled = false;
+    win.fullScreen = true;
+    AutoTest.pump(10);
+    var fullSize = AutoTest.size();
+    var parts = fullSize.split("x");
+    AutoTest.click(+parts[0] / 2, +parts[1] / 2);
+    AutoTest.pump(5);
+    report += "full=" + win.fullScreen + " size=" + fullSize + " clicked=" + clicked + "\n";
+    win.fullScreen = false;
+    AutoTest.pump(10);
+    report += "restored=" + win.fullScreen + " size=" + AutoTest.size() + "\n";
+    finish();
+};
+timer.enabled = true;
+global.fullscreenTimer = timer;

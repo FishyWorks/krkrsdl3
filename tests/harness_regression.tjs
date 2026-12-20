@@ -206,23 +206,61 @@ function transitionCase() {
     check(c >= 250 && c <= 255, "instant red");
 }
 
-function kagCase() {
-    Plugins.link("KAGParserExb.dll");
+function diskScenario(name) {
     var parser = new KAGParser();
-    parser.onScenarioLoad = function(name) { return "*start\n[hello]\n[bad arg=\"unclosed"; };
-    parser.loadScenario("error.ks");
+    parser.loadScenario("intro.ks");
+    parser.goToLabel("*start");
+    var tag = parser.getNextTag();
+    check(tag.tagname == "talk" && tag.who == "桜", name + " speaker");
+    var text = "";
+    for (var i = 0; i < 3; i++) {
+        tag = parser.getNextTag();
+        if (tag.tagname != "ch") break;
+        text += tag.text;
+    }
+    check(text == "你好" && tag.tagname == "p", name + " dialogue");
+    tag = parser.getNextTag();
+    check(tag.tagname == "place" && tag.name == "駅" && parser.curStorage == "scene.ks" &&
+          parser.callStackDepth == 1, name + " call to label");
+    tag = parser.getNextTag();
+    check(tag.tagname == "r" && tag.eol == "true" && parser.curStorage == "scene.ks" &&
+          parser.callStackDepth == 1, name + " callee line ending");
+    tag = parser.getNextTag();
+    check(tag.tagname == "r" && tag.eol == "true" && parser.curStorage == "intro.ks" &&
+          parser.callStackDepth == 0, name + " caller line ending");
+    tag = parser.getNextTag();
+    check(tag.tagname == "back" && parser.curStorage == "intro.ks" && parser.callStackDepth == 0,
+          name + " return to caller");
+}
+
+function errorLocation(name, fromMemory) {
+    var parser = new KAGParser();
+    if (fromMemory)
+        parser.onScenarioLoad = function(name) { return "*start\n[hello]\n[bad arg=\"unclosed"; };
+    parser.loadScenario(fromMemory ? "callback.ks" : "error.ks");
     var rejected = false;
     try {
         for (var i = 0; i < 10; i++) {
             var tag = parser.getNextTag();
-            if (tag===null) break;
+            if (tag===null || tag===void) break;
             record("tag="+tag.tagname+" line="+parser.curLine);
         }
     } catch(err) {
         rejected = true;
         record("KAG error "+err.message+" line="+parser.curLine+" text="+parser.curLineStr);
     }
-    check(rejected && parser.curLine == 2 && parser.curLineStr == "[bad arg=\"unclosed", "error location");
+    check(rejected && parser.curLine == 2 && parser.curLineStr == "[bad arg=\"unclosed", name + " error location");
+}
+
+function kagCase() {
+    var original = KAGParser;
+    diskScenario("native");
+    errorLocation("native disk", false);
+    Plugins.link("KAGParserExb.dll");
+    check(original !== KAGParser, "KAGParser replacement");
+    diskScenario("Exb");
+    errorLocation("Exb disk", false);
+    errorLocation("Exb callback", true);
 }
 
 function windowsCase() {

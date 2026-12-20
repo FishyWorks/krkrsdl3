@@ -26,6 +26,13 @@ python -B tests/regression.py --exe out/full/Release/krkrsdl3.exe --disk-audio
 - 画面与输入覆盖转场中间帧、两个主图层的取景与混合、缩放和全屏状态切换、模拟 ZoomView 回调、点击及关闭次窗口。实际 DPI 和移动端触摸需单独验证。
 - 脚本与存储覆盖 KAG 错误行、目录枚举、PBD、LZ4、最小 PSB v4、同槽位隔离、嵌入与外置缩略图。读档时颠倒两个目录的顺序，并校验文件时间和摘要。
 
+### 插件与可见窗口
+
+插件冒烟会在全新进程中检查错误模块名、字节序常量、UTF-16LE 摘要、DrawDeviceD2D 尺寸、KAGParserExb 替换和 KAG 标签跳转。
+tests/regression.py 的 kag 用例另外从磁盘读取 UTF-16LE 剧本，覆盖跨文件 call、return、错误行和内存回调。
+
+Windows 有显示驱动时可运行 tests/fullscreen.py。它会显示 320x180 窗口，延迟切换物理全屏，再从逻辑中心注入点击并恢复窗口。脚本报告全屏逻辑尺寸、点击映射和恢复尺寸，Python 进程同时记录窗口客户区与 GetDpiForWindow。此项需要人工可见窗口，不能在 CI 离屏模式替代。
+
 ### 可选的 H.264/AAC 回归
 
 提供带 libx264 和 AAC 编码器的 FFmpeg 命令行程序即可生成 MP4 测试片。播放端需支持 MP4、H.264 和 AAC。命令行程序只用于制片，常规回归无需安装它。

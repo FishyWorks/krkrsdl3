@@ -19,6 +19,13 @@ TESTS = Path(__file__).resolve().parent
 
 
 def resources(game):
+    # Use real storage, including a cross-file call and a return to the caller.
+    for name, text in {
+        "intro.ks": "*start\n[talk who=桜]你好[p]\n[call storage=scene.ks target=*visit]\n[back]\n",
+        "scene.ks": "*skip\n[wrong]\n*visit\n[place name=駅]\n[return]\n",
+        "error.ks": '*start\n[hello]\n[bad arg="unclosed',
+    }.items():
+        (game / name).write_bytes(b"\xff\xfe" + text.encode("utf-16-le"))
     (game / "empty").mkdir()
     (game / "names").mkdir()
     (game / "names" / "物語桜.txt").write_bytes(b"content")
