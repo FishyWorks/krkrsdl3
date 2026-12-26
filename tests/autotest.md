@@ -29,9 +29,17 @@ python -B tests/regression.py --exe out/full/Release/krkrsdl3.exe --disk-audio
 ### 插件与可见窗口
 
 插件冒烟会在全新进程中检查错误模块名、字节序常量、UTF-16LE 摘要、DrawDeviceD2D 尺寸、KAGParserExb 替换和 KAG 标签跳转。
-tests/regression.py 的 kag 用例另外从磁盘读取 UTF-16LE 剧本，覆盖跨文件 call、return、错误行和内存回调。
+`tests/regression.py` 的 `kag` 用例另外从磁盘读取 UTF-16LE 剧本，覆盖跨文件 `call`、`return`、错误行和内存回调。
 
-Windows 有显示驱动时可运行 tests/fullscreen.py。它会显示 320x180 窗口，延迟切换物理全屏，再从逻辑中心注入点击并恢复窗口。脚本报告全屏逻辑尺寸、点击映射和恢复尺寸，Python 进程同时记录窗口客户区与 GetDpiForWindow。此项需要人工可见窗口，不能在 CI 离屏模式替代。
+在 Windows 桌面上运行以下命令会短暂切换全屏。默认使用 OpenGL，也可指定 `software` 或 `vulkan`。测试要求系统支持按显示器感知 DPI 的 V2 模式。
+
+```sh
+python -B tests/fullscreen.py out/windows-msvc-2026/Release/krkrsdl3.exe --renderer opengl
+```
+
+窗口显示后，脚本用 DrawDeviceD2Dm 复测双主图层的取景、混合和裁切。在初始窗口、缩放、全屏和恢复窗口四个阶段分别检查四角与中心的合成点击。截图取自引擎合成帧，ZoomView 使用模拟回调。
+
+在输出目录查看 `metrics.log`。客户区应从 320×180 扩展至所在显示器的完整像素范围，左上角相对偏移为零，随后恢复 320×180。`run/console.log` 记录实际渲染后端，`run/state.txt` 记录像素与点击断言。后端回退、缺少窗口切换记录或缺少完成标记均判失败。
 
 ### 可选的 H.264/AAC 回归
 

@@ -15,12 +15,23 @@ function pump(ms) {
     do { AutoTest.pump(1); } while (System.getTickCount() < end);
 }
 
-function clickPoints() {
+function clickPoints(fullscreen = false) {
     var points = [[4, 4], [315, 4], [160, 90], [4, 175], [315, 175]];
+    var size, scale = 1, left = 0, top = 0;
+    if (fullscreen) {
+        size = AutoTest.size().split("x");
+        scale = Math.min(+size[0] / 320, +size[1] / 180);
+        left = (+size[0] - 320 * scale) / 2;
+        top = (+size[1] - 180 * scale) / 2;
+    }
     for (var i = 0; i < points.count; i++) {
         var x = points[i][0], y = points[i][1];
         global.hit = "";
-        AutoTest.click(x, y);
+        // Keep the exact screen center and aim inside each corner pixel.
+        if (fullscreen && x == 160 && y == 90)
+            AutoTest.click(+size[0] / 2, +size[1] / 2);
+        else
+            AutoTest.click(Math.floor(left + (x + 0.5) * scale), Math.floor(top + (y + 0.5) * scale));
         AutoTest.pump(5);
         check(global.hit == x + "," + y, "click " + x + "," + y);
     }
@@ -391,17 +402,23 @@ function renderCase() {
     check(win.zoomNumer == 1 && win.zoomDenom == 2, "zoom ratio");
     clickPoints();
     record("window " + AutoTest.size() + " zoom=" + win.zoomNumer + "/" + win.zoomDenom);
+    var beforeFull = global.refreshed;
     win.fullScreen = true;
     dd.update(1);
     shot("full");
-    check(win.fullScreen && global.refreshed >= 3, "fullscreen refresh");
-    clickPoints();
+    check(win.fullScreen && global.refreshed >= 3 && global.refreshed > beforeFull, "fullscreen refresh");
+    if (!AutoTest.offscreen()) pump(120);
+    clickPoints(!AutoTest.offscreen());
     record("full=" + win.fullScreen + " size=" + AutoTest.size() + " refreshed=" + global.refreshed);
     win.fullScreen = false;
     win.setZoom(1, 1);
     dd.update(1);
     shot("back");
     check(!win.fullScreen && win.zoomNumer == win.zoomDenom, "restore");
+    if (!AutoTest.offscreen()) {
+        pump(120);
+        check(AutoTest.size() == "320x180", "restored size " + AutoTest.size());
+    }
     clickPoints();
     global.sampleLayer = new Layer(win, base);
     global.sampleLayer.visible = false;
