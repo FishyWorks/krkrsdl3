@@ -1,0 +1,10 @@
+// The startup harness runs before SDL_ShowWindow. Let the main loop show
+// the window before reusing the same two-layer scene as the offscreen run.
+win.caption = System.getArgument("-display-title");
+var timer = new Timer(this);
+timer.interval = 250;
+timer.onTimer = function() {
+    timer.enabled = false;
+    Scripts.execStorage("harness_regression.tjs");
+};
+timer.enabled = true;

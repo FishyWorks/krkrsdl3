@@ -98,6 +98,9 @@ set(KRKRSDL_CORE_FFMPEG_SRC
     ${KRKRSDL_CORE_PATH}/media/movie/TVPMoviePresenter.cpp
     ${KRKRSDL_CORE_PATH}/media/movie/TVPMovieTypes.cpp
 )
+if(USE_THEORA)
+    list(APPEND KRKRSDL_CORE_FFMPEG_SRC ${KRKRSDL_CORE_PATH}/media/movie/TVPMovieTheora.cpp)
+endif()
 
 set(KRKRSDL_CORE_OPENGL_SRC
     ${KRKRSDL_CORE_PATH}/render/backend/GLRenderBackend.cpp

@@ -12,13 +12,20 @@ import zlib
 from pathlib import Path
 from tempfile import mkdtemp
 
-from movie_fixture import compressed_movie, generate
+from movie_fixture import compressed_movie, generate, theora_movies, theora_recovery_movies
 from run import read_text
 
 TESTS = Path(__file__).resolve().parent
 
 
 def resources(game):
+    # Use real storage, including a cross-file call and a return to the caller.
+    for name, text in {
+        "intro.ks": "*start\n[talk who=桜]你好[p]\n[call storage=scene.ks target=*visit]\n[back]\n",
+        "scene.ks": "*skip\n[wrong]\n*visit\n[place name=駅]\n[return]\n",
+        "error.ks": '*start\n[hello]\n[bad arg="unclosed',
+    }.items():
+        (game / name).write_bytes(b"\xff\xfe" + text.encode("utf-16-le"))
     (game / "empty").mkdir()
     (game / "names").mkdir()
     (game / "names" / "物語桜.txt").write_bytes(b"content")
@@ -43,8 +50,7 @@ def resources(game):
     (game / "mini.lz4").write_bytes(lz4 + size + psb + bytes(4))
 
 
-def verify_audio(dest, report, seconds, seek_ms=0):
-    # Measure cadence relative to the first pulse, not speaker/display latency.
+def audio_pulses(dest):
     log = read_text(dest / "console.log")
     if "format=S16LE channels=2 freq=44100" not in log:
         raise RuntimeError(f"unexpected SDL disk audio format in {dest}")
@@ -61,12 +67,20 @@ def verify_audio(dest, report, seconds, seek_ms=0):
             last = i
     # AAC can leave a few ringing samples at the end of a clip. A 50 ms
     # marker contains about 2,100 loud samples, even after encoding.
-    tones = [round(i * 1000 / 44100) for i, count in bursts if count >= 220]
+    return [round(i * 1000 / 44100) for i, count in bursts if count >= 220]
+
+
+def verify_audio(dest, report, seconds, seek_ms=0, first_tone_ms=None):
+    # Measure cadence relative to the first pulse, not speaker/display latency.
+    tones = audio_pulses(dest)
     flashes = [int(ms) for ms in re.findall(r"(\d+)ms FLASH", report)]
     print(f"video flashes {len(flashes)} {flashes[:4]} ms, audio pulses {len(tones)} {tones[:4]} ms")
     expected = sum(t >= seek_ms for t in range(0, seconds * 1000, 500))
     if len(tones) != expected or len(flashes) != expected:
         raise RuntimeError(f"expected {expected} flashes and tones in {dest}")
+    # Cadence alone misses a constant shift of the entire audio track.
+    if first_tone_ms is not None and abs(tones[0] - first_tone_ms) > 100:
+        raise RuntimeError(f"first audio pulse at {tones[0]} ms, expected {first_tone_ms} ms in {dest}")
     for series in (tones, flashes):
         drift = max(abs(t - series[0] - i * 500) for i, t in enumerate(series))
         print(f"last marker {series[-1]} ms, max cadence deviation {drift} ms")
@@ -74,7 +88,8 @@ def verify_audio(dest, report, seconds, seek_ms=0):
             raise RuntimeError(f"unexpected pulse cadence in {dest}: {drift} ms")
 
 
-def run(exe, game, dest, scenario, *extra, save=None, renderer="software", seconds=2, seek_ms=0):
+def run(exe, game, dest, scenario, *extra, save=None, renderer="software", seconds=2, seek_ms=0,
+        decoder=None, opens=1, first_tone_ms=None):
     print(f"Running {dest.name}", flush=True)
     dest.mkdir()
     save = save or dest / "saves"
@@ -90,7 +105,7 @@ def run(exe, game, dest, scenario, *extra, save=None, renderer="software", secon
     env = os.environ.copy()
     if renderer == "software":
         cmd.append("--dummy")
-    if scenario == "audio":
+    if scenario in ("audio", "movie-exit"):
         # run.py's --nosound removes -silent. Route audio to disk, never speakers.
         cmd.extend(["--nosound", "--arg", f"seconds={seconds}", "--arg", f"seekms={seek_ms}"])
         env.update(SDL_AUDIO_DRIVER="disk", SDL_AUDIO_DISK_OUTPUT_FILE=str(dest / "audio.raw"))
@@ -101,15 +116,25 @@ def run(exe, game, dest, scenario, *extra, save=None, renderer="software", secon
     print(report, end="")
     if result.returncode or not report.rstrip().endswith("ms DONE"):
         raise RuntimeError(f"exit={result.returncode}, see {dest / 'runner.log'}")
+    if decoder:
+        log = read_text(dest / "console.log")
+        routes = re.findall(r"Movie: demuxer=(\w+) video=(\w+) codec=(\w+)", log)
+        if routes != [("ffmpeg", decoder, "theora")] * opens:
+            raise RuntimeError(f"expected {opens} FFmpeg / {decoder} routes, got {routes} in {dest}")
+        print(f"Movie routes: {routes}")
     if renderer != "software":
         log = read_text(dest / "console.log")
         marker = {"opengl": "OpenGL Version:", "vulkan": "Vulkan backend initialized:"}[renderer]
         if marker not in log or "falling back to software" in log.lower():
             raise RuntimeError(f"{renderer} backend unconfirmed, see {dest / 'console.log'}")
     if scenario == "audio":
-        verify_audio(dest, report, seconds, seek_ms)
-    if scenario == "storage" and not (dest / "test.pbd").read_bytes().startswith(b"KBAD100\0"):
-        raise RuntimeError(f"unexpected binary dictionary signature in {dest}")
+        verify_audio(dest, report, seconds, seek_ms, first_tone_ms)
+    if scenario == "movie-exit" and not audio_pulses(dest):
+        raise RuntimeError(f"no audio pulse before exit in {dest}")
+    if scenario == "storage":
+        for name, header in (("test.pbd", b"KBAD100\0"), ("legacy.pbd", b"TJS/ns0\0")):
+            if not (dest / name).read_bytes().startswith(header):
+                raise RuntimeError(f"unexpected binary dictionary signature in {dest / name}")
 
 
 def snapshot(folder):
@@ -125,12 +150,16 @@ def main():
     parser.add_argument("--out", type=Path, default=TESTS.parent / "out")
     parser.add_argument("--disk-audio", action="store_true", help="check SDL disk audio (S16LE stereo 44100 Hz)")
     parser.add_argument("--gpu", action="store_true",
-                        help="also run render checks on OpenGL and Vulkan (requires a display driver)")
+                        help="also run transition and render checks on OpenGL and Vulkan (requires a display driver)")
     parser.add_argument("--media-foundation", action="store_true",
                         help="test Windows native video (NV12, I420, BGR24 and null-layer recovery)")
     parser.add_argument("--ffmpeg", type=Path, help="FFmpeg CLI for optional H.264/AAC fixtures")
+    parser.add_argument("--theora-decoder", choices=["theora", "ffmpeg"],
+                        help="test Theora in Ogg and Matroska and require this video decoder")
     parser.add_argument("--soak", action="store_true", help="also play two minutes of H.264/AAC")
     args = parser.parse_args()
+    if args.theora_decoder and (not args.ffmpeg or not args.disk_audio or args.media_foundation):
+        parser.error("--theora-decoder requires --ffmpeg, --disk-audio and the FFmpeg demuxer")
     if args.soak and not (args.ffmpeg and args.disk_audio):
         parser.error("--soak requires --ffmpeg and --disk-audio")
     args.out.mkdir(parents=True, exist_ok=True)
@@ -154,6 +183,25 @@ def main():
     if args.disk_audio:
         attempt("audio", "audio", "--arg", "clip=tone.avi")
     if args.ffmpeg:
+        if args.theora_decoder:
+            ogg, mkv, long_ogg, seek_clips = theora_movies(game, args.ffmpeg)
+            silent, broken, fallback = theora_recovery_movies(ogg, mkv, args.ffmpeg)
+            for clip in (ogg, mkv, long_ogg, silent, broken, fallback, *seek_clips):
+                print(clip.name, hashlib.sha256(clip.read_bytes()).hexdigest())
+            attempt("ogv", "movie", "--arg", f"clip={ogg.name}", decoder=args.theora_decoder, opens=2)
+            attempt("ogv-recovery", "movie", "--arg", f"clip={broken.name}", decoder=args.theora_decoder, opens=3)
+            attempt("ogv-exit", "movie-exit", "--arg", f"clip={long_ogg.name}", decoder=args.theora_decoder,
+                    seconds=10)
+            attempt("mkv-fallback", "audio", "--arg", f"clip={fallback.name}", decoder="ffmpeg")
+            for name, clip, seconds, target in (("ogv", ogg, 2, 1200), ("mkv", mkv, 2, 1200),
+                                                ("ogv-long", long_ogg, 10, 7200)):
+                for mode, start in (("audio", 0), ("seek", target)):
+                    attempt(f"{name}-{mode}", "audio", "--arg", f"clip={clip.name}",
+                            decoder=args.theora_decoder, seconds=seconds, seek_ms=start)
+            # From 57.2 s the next marker is at 57.5 s, followed by four more.
+            for clip in seek_clips:
+                attempt(f"ogv-{clip.stem}-seek", "audio", "--arg", f"clip={clip.name}",
+                        decoder=args.theora_decoder, seconds=60, seek_ms=57200, first_tone_ms=300)
         clip = compressed_movie(game, args.ffmpeg, 2)
         attempt("mp4", "movie", "--arg", f"clip={clip.name}")
         if args.disk_audio:
@@ -170,17 +218,26 @@ def main():
 
     if args.gpu:
         for renderer in ("opengl", "vulkan"):
+            attempt(f"transition-{renderer}", "transition", renderer=renderer)
             attempt(f"render-{renderer}", "render", renderer=renderer)
 
     saved = {}
     for marker in ("alpha", "beta"):
         folder = root / marker
         attempt(f"write-{marker}", "save", "--arg", f"marker={marker}", "--arg", "write=yes", save=folder)
-        if not (folder / "data0.jpg").is_file():
-            failures.append(f"missing save in {folder}")
+        for name in ("data0.jpg", "data0.bmp", "data1.jpg", "data1.bmp", "data2.jpg"):
+            if not (folder / name).is_file():
+                failures.append(f"missing save file {folder / name}")
         saved[marker] = snapshot(folder)
     for marker in reversed(saved):
         attempt(f"read-{marker}", "save", "--arg", f"marker={marker}", "--arg", "write=no", save=root / marker)
+    # Reopen the same slot in a fresh process without its competing BMP.
+    copy = root / "alpha-no-bmp"
+    shutil.copytree(root / "alpha", copy, ignore=shutil.ignore_patterns("data0.bmp"))
+    before = snapshot(copy)
+    attempt("read-no-bmp", "save", "--arg", "marker=alpha", "--arg", "write=no", save=copy)
+    if snapshot(copy) != before:
+        failures.append(f"changed save files in {copy}")
     for marker, original in saved.items():
         if snapshot(root / marker) != original:
             failures.append(f"changed save files in {root / marker}")

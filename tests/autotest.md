@@ -26,6 +26,21 @@ python -B tests/regression.py --exe out/full/Release/krkrsdl3.exe --disk-audio
 - 画面与输入覆盖转场中间帧、两个主图层的取景与混合、缩放和全屏状态切换、模拟 ZoomView 回调、点击及关闭次窗口。实际 DPI 和移动端触摸需单独验证。
 - 脚本与存储覆盖 KAG 错误行、目录枚举、PBD、LZ4、最小 PSB v4、同槽位隔离、嵌入与外置缩略图。读档时颠倒两个目录的顺序，并校验文件时间和摘要。
 
+### 插件与可见窗口
+
+插件冒烟会在全新进程中检查错误模块名、字节序常量、UTF-16LE 摘要、DrawDeviceD2D 尺寸、KAGParserExb 替换和 KAG 标签跳转。
+`tests/regression.py` 的 `kag` 用例另外从磁盘读取 UTF-16LE 剧本，覆盖跨文件 `call`、`return`、错误行和内存回调。
+
+在 Windows 桌面上运行以下命令会短暂切换全屏。默认使用 OpenGL，也可指定 `software` 或 `vulkan`。测试要求系统支持按显示器感知 DPI 的 V2 模式。
+
+```sh
+python -B tests/fullscreen.py out/windows-msvc-2026/Release/krkrsdl3.exe --renderer opengl
+```
+
+窗口显示后，脚本用 DrawDeviceD2Dm 复测双主图层的取景、混合和裁切。在初始窗口、缩放、全屏和恢复窗口四个阶段分别检查四角与中心的合成点击。截图取自引擎合成帧，ZoomView 使用模拟回调。
+
+在输出目录查看 `metrics.log`。客户区应从 320×180 扩展至所在显示器的完整像素范围，左上角相对偏移为零，随后恢复 320×180。`run/console.log` 记录实际渲染后端，`run/state.txt` 记录像素与点击断言。后端回退、缺少窗口切换记录或缺少完成标记均判失败。
+
 ### 可选的 H.264/AAC 回归
 
 提供带 libx264 和 AAC 编码器的 FFmpeg 命令行程序即可生成 MP4 测试片。播放端需支持 MP4、H.264 和 AAC。命令行程序只用于制片，常规回归无需安装它。
@@ -41,6 +56,24 @@ python -B tests/regression.py --exe out/full/Release/krkrsdl3.exe --ffmpeg ffmpe
 FFmpeg 播放器还会检查 4 秒、10 fps 的 `mp4-tail`。低帧率会延长片尾视频帧等待展示的时间，期间仍应连续输出音频。八次提示须全部出现，末次也要满足 100 ms 的节奏偏差上限。
 
 `--soak` 需要同时指定 `--ffmpeg` 和 `--disk-audio`。它追加两分钟连续播放，要求闪光和提示音各 240 次，分别沿用相对首次提示的 100 ms 偏差上限。
+
+### Theora
+
+制片程序还需要 libtheora 和 libvorbis 编码器。对启用 `USE_THEORA` 的构建执行以下命令。测试默认构建时，替换程序路径并改用 `--theora-decoder ffmpeg`。
+
+```sh
+python -B tests/regression.py --exe out/theora/Release/krkrsdl3.exe --ffmpeg ffmpeg --disk-audio --theora-decoder theora
+```
+
+脚本用同一段 Theora/Vorbis 数据测试 Ogg 和 Matroska。每次打开影片都要在 `console.log` 中看到预期的解复用器、视频解码器和编码格式。启用独立解码时应为 `Movie: demuxer=ffmpeg video=theora codec=theora`。
+
+两秒短片应有四组闪光和提示音，跳到 1200 ms 后只剩一组。十秒 Ogg 应有二十组，跳到 7200 ms 后只剩五组。两种片长都按 100 ms 的节奏偏差上限检查。此项测试不适用于 `--media-foundation`。
+
+脚本打印每份 Theora 样片的 SHA-256。以下三项检查失败恢复和退出行为。
+
+- `ogv-recovery` 只保留 Ogg 首个识别页，要求打开失败。随后用同一播放器三次打开无音轨 Ogg，分别播放到片尾、播放中关闭、暂停后关闭。三次都要命中指定解码器。
+- `mkv-fallback` 仅改动 Matroska 内 Theora 注释头签名的一个字节。启用独立解码时，正常样片应选 libtheora，损坏样片应回退到 FFmpeg，仍有四组闪光和提示音。默认构建的两份样片都应选 FFmpeg。
+- `ogv-exit` 在十秒有声 Ogg 播放期间直接请求退出。检查已有画面和磁盘音频提示，进程须在超时前正常结束。
 
 ---
 
