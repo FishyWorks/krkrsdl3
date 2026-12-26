@@ -83,9 +83,18 @@ def theora_movies(game, ffmpeg):
     subprocess.run([*cmd, "-i", str(ogg), "-c", "copy", "-write_crc32", "0", str(mkv)],
                    check=True, timeout=30)
     long_ogg = game / "long.ogv"
-    subprocess.run([*cmd, "-stream_loop", "-1", *source, "-t", "10", *encode, str(long_ogg)],
-                   check=True, timeout=30)
-    return ogg, mkv, long_ogg
+    far = game / "far.ogv"
+    for clip, duration in ((long_ogg, 10), (far, 60)):
+        subprocess.run([*cmd, "-stream_loop", "-1", *source, "-t", str(duration), *encode, str(clip)],
+                       check=True, timeout=30)
+
+    # Remux the same packets. One microsecond favors a packet per page,
+    # while zero lets the muxer fill the segment table.
+    fine, packed = game / "fine.ogv", game / "packed.ogv"
+    for clip, duration_us in ((fine, 1), (packed, 0)):
+        subprocess.run([*cmd, "-i", str(far), "-c", "copy", "-page_duration", str(duration_us),
+                        str(clip)], check=True, timeout=30)
+    return ogg, mkv, long_ogg, (far, fine, packed)
 
 
 def theora_recovery_movies(ogg, mkv, ffmpeg):

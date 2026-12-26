@@ -70,7 +70,7 @@ def audio_pulses(dest):
     return [round(i * 1000 / 44100) for i, count in bursts if count >= 220]
 
 
-def verify_audio(dest, report, seconds, seek_ms=0):
+def verify_audio(dest, report, seconds, seek_ms=0, first_tone_ms=None):
     # Measure cadence relative to the first pulse, not speaker/display latency.
     tones = audio_pulses(dest)
     flashes = [int(ms) for ms in re.findall(r"(\d+)ms FLASH", report)]
@@ -78,6 +78,9 @@ def verify_audio(dest, report, seconds, seek_ms=0):
     expected = sum(t >= seek_ms for t in range(0, seconds * 1000, 500))
     if len(tones) != expected or len(flashes) != expected:
         raise RuntimeError(f"expected {expected} flashes and tones in {dest}")
+    # Cadence alone misses a constant shift of the entire audio track.
+    if first_tone_ms is not None and abs(tones[0] - first_tone_ms) > 100:
+        raise RuntimeError(f"first audio pulse at {tones[0]} ms, expected {first_tone_ms} ms in {dest}")
     for series in (tones, flashes):
         drift = max(abs(t - series[0] - i * 500) for i, t in enumerate(series))
         print(f"last marker {series[-1]} ms, max cadence deviation {drift} ms")
@@ -86,7 +89,7 @@ def verify_audio(dest, report, seconds, seek_ms=0):
 
 
 def run(exe, game, dest, scenario, *extra, save=None, renderer="software", seconds=2, seek_ms=0,
-        decoder=None, opens=1):
+        decoder=None, opens=1, first_tone_ms=None):
     print(f"Running {dest.name}", flush=True)
     dest.mkdir()
     save = save or dest / "saves"
@@ -125,7 +128,7 @@ def run(exe, game, dest, scenario, *extra, save=None, renderer="software", secon
         if marker not in log or "falling back to software" in log.lower():
             raise RuntimeError(f"{renderer} backend unconfirmed, see {dest / 'console.log'}")
     if scenario == "audio":
-        verify_audio(dest, report, seconds, seek_ms)
+        verify_audio(dest, report, seconds, seek_ms, first_tone_ms)
     if scenario == "movie-exit" and not audio_pulses(dest):
         raise RuntimeError(f"no audio pulse before exit in {dest}")
     if scenario == "storage" and not (dest / "test.pbd").read_bytes().startswith(b"KBAD100\0"):
@@ -179,9 +182,9 @@ def main():
         attempt("audio", "audio", "--arg", "clip=tone.avi")
     if args.ffmpeg:
         if args.theora_decoder:
-            ogg, mkv, long_ogg = theora_movies(game, args.ffmpeg)
+            ogg, mkv, long_ogg, seek_clips = theora_movies(game, args.ffmpeg)
             silent, broken, fallback = theora_recovery_movies(ogg, mkv, args.ffmpeg)
-            for clip in (ogg, mkv, long_ogg, silent, broken, fallback):
+            for clip in (ogg, mkv, long_ogg, silent, broken, fallback, *seek_clips):
                 print(clip.name, hashlib.sha256(clip.read_bytes()).hexdigest())
             attempt("ogv", "movie", "--arg", f"clip={ogg.name}", decoder=args.theora_decoder, opens=2)
             attempt("ogv-recovery", "movie", "--arg", f"clip={broken.name}", decoder=args.theora_decoder, opens=3)
@@ -193,6 +196,10 @@ def main():
                 for mode, start in (("audio", 0), ("seek", target)):
                     attempt(f"{name}-{mode}", "audio", "--arg", f"clip={clip.name}",
                             decoder=args.theora_decoder, seconds=seconds, seek_ms=start)
+            # From 57.2 s the next marker is at 57.5 s, followed by four more.
+            for clip in seek_clips:
+                attempt(f"ogv-{clip.stem}-seek", "audio", "--arg", f"clip={clip.name}",
+                        decoder=args.theora_decoder, seconds=60, seek_ms=57200, first_tone_ms=300)
         clip = compressed_movie(game, args.ffmpeg, 2)
         attempt("mp4", "movie", "--arg", f"clip={clip.name}")
         if args.disk_audio:
