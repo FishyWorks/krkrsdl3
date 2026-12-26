@@ -131,8 +131,10 @@ def run(exe, game, dest, scenario, *extra, save=None, renderer="software", secon
         verify_audio(dest, report, seconds, seek_ms, first_tone_ms)
     if scenario == "movie-exit" and not audio_pulses(dest):
         raise RuntimeError(f"no audio pulse before exit in {dest}")
-    if scenario == "storage" and not (dest / "test.pbd").read_bytes().startswith(b"KBAD100\0"):
-        raise RuntimeError(f"unexpected binary dictionary signature in {dest}")
+    if scenario == "storage":
+        for name, header in (("test.pbd", b"KBAD100\0"), ("legacy.pbd", b"TJS/ns0\0")):
+            if not (dest / name).read_bytes().startswith(header):
+                raise RuntimeError(f"unexpected binary dictionary signature in {dest / name}")
 
 
 def snapshot(folder):
@@ -148,7 +150,7 @@ def main():
     parser.add_argument("--out", type=Path, default=TESTS.parent / "out")
     parser.add_argument("--disk-audio", action="store_true", help="check SDL disk audio (S16LE stereo 44100 Hz)")
     parser.add_argument("--gpu", action="store_true",
-                        help="also run render checks on OpenGL and Vulkan (requires a display driver)")
+                        help="also run transition and render checks on OpenGL and Vulkan (requires a display driver)")
     parser.add_argument("--media-foundation", action="store_true",
                         help="test Windows native video (NV12, I420, BGR24 and null-layer recovery)")
     parser.add_argument("--ffmpeg", type=Path, help="FFmpeg CLI for optional H.264/AAC fixtures")
@@ -216,17 +218,26 @@ def main():
 
     if args.gpu:
         for renderer in ("opengl", "vulkan"):
+            attempt(f"transition-{renderer}", "transition", renderer=renderer)
             attempt(f"render-{renderer}", "render", renderer=renderer)
 
     saved = {}
     for marker in ("alpha", "beta"):
         folder = root / marker
         attempt(f"write-{marker}", "save", "--arg", f"marker={marker}", "--arg", "write=yes", save=folder)
-        if not (folder / "data0.jpg").is_file():
-            failures.append(f"missing save in {folder}")
+        for name in ("data0.jpg", "data0.bmp", "data1.jpg", "data1.bmp", "data2.jpg"):
+            if not (folder / name).is_file():
+                failures.append(f"missing save file {folder / name}")
         saved[marker] = snapshot(folder)
     for marker in reversed(saved):
         attempt(f"read-{marker}", "save", "--arg", f"marker={marker}", "--arg", "write=no", save=root / marker)
+    # Reopen the same slot in a fresh process without its competing BMP.
+    copy = root / "alpha-no-bmp"
+    shutil.copytree(root / "alpha", copy, ignore=shutil.ignore_patterns("data0.bmp"))
+    before = snapshot(copy)
+    attempt("read-no-bmp", "save", "--arg", "marker=alpha", "--arg", "write=no", save=copy)
+    if snapshot(copy) != before:
+        failures.append(f"changed save files in {copy}")
     for marker, original in saved.items():
         if snapshot(root / marker) != original:
             failures.append(f"changed save files in {root / marker}")

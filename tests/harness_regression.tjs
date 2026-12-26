@@ -306,10 +306,17 @@ function storageCase() {
     var raw = Storages.loadOctet("plain.bin");
     var packed = Storages.loadOctet("lzfs://./packed.bin");
     check(raw.length == 21 && raw === packed, "LZ4 payload");
-    var dict = %[title: "hello", n: 42, a: [1, 2, 3]];
+    var dict = %[title: "hello", n: 42, a: [1, 2, 3], child: %[name: "桜", text: ""]];
     (Dictionary.saveStruct incontextof dict)(out + "/test.pbd", "b");
-    var bin = Scripts.loadDataPack(out + "/test.pbd");
-    check(bin.title === "hello" && bin.n === 42 && bin.a[1] === 2, "binary dictionary");
+    check(Scripts.saveDataPack(out + "/legacy.pbd", dict), "save legacy dictionary");
+    var packs = ["test.pbd", "legacy.pbd"];
+    for (var i = 0; i < packs.count; i++) {
+        var name = packs[i];
+        var bin = Scripts.loadDataPack(out + "/" + name);
+        check(bin.title === "hello" && bin.n === 42 && bin.a.count == 3 &&
+              bin.a[0] === 1 && bin.a[1] === 2 && bin.a[2] === 3 &&
+              bin.child.name === "桜" && bin.child.text === "", "binary dictionary " + name);
+    }
     Plugins.link("psbfile.dll");
     var psb = new PSBFile();
     check(psb.load("mini.psb") && psb.root === 42, "PSB v4");
@@ -334,26 +341,36 @@ function saveCase() {
     check(serialized === "[]", "empty array boundary, length=" + serialized.length);
     check(text.charAt(text.length - 1) == "]", "nested array boundary");
     var restored = Scripts.eval(text);
-    check(restored[0] === "" && restored[1] === marker && restored[2][0] === "", "empty strings");
+    check(restored.count == 3 && restored[0] === "" && restored[1] === marker &&
+          restored[2].count == 2 && restored[2][0] === "" && restored[2][1] === 1, "empty strings");
     var preview = new Layer(win, layer);
+    var alpha = marker == "alpha";
     if (System.getArgument("-write") == "yes") {
+        layer.fillRect(0, 0, 320, 180, alpha ? 0xff224466 : 0xff556677);
         var thumb = Scripts.makeDataPackThumb(layer, "png");
         check(Scripts.saveDataPack(slot, data, 0, thumb), "save with preview");
-        check(Scripts.saveDataPack(embedded, data, 0, thumb), "save with no sidecar");
-        check(Scripts.saveDataPack(legacy, data), "legacy save");
-        layer.fillRect(0, 0, 320, 180, 0xffaa4433);
+        layer.fillRect(0, 0, 320, 180, alpha ? 0xff118833 : 0xff229944);
+        thumb = Scripts.makeDataPackThumb(layer, "png");
+        check(Scripts.saveDataPack(embedded, [marker, 2], 0, thumb), "save with no sidecar");
+        check(Scripts.saveDataPack(legacy, [marker, 1]), "legacy save");
+        layer.fillRect(0, 0, 320, 180, alpha ? 0xffaa4433 : 0xffbb5544);
         var old = Scripts.makeDataPackThumb(layer, "bmp");
         Storages.saveOctet(external, old);
         Storages.saveOctet(System.dataPath + "data0.bmp", old);
     }
     var saved = Scripts.loadDataPack(slot);
-    check(saved[0] === "" && saved[1] === marker && saved[2][0] === "", "slot " + marker);
+    check(saved.count == 3 && saved[0] === "" && saved[1] === marker &&
+          saved[2].count == 2 && saved[2][0] === "" && saved[2][1] === 1, "slot " + marker);
     preview.loadImages(slot);
-    check(preview.getMainPixel(50, 50) == 0x664422, "embedded beats external");
+    check(preview.getMainPixel(50, 50) == (alpha ? 0x664422 : 0x776655), "slot 0 embedded preview");
+    saved = Scripts.loadDataPack(embedded);
+    check(saved[0] === marker && saved[1] === 2, "slot 2 " + marker);
     preview.loadImages(embedded);
-    check(preview.getMainPixel(50, 50) == 0x664422, "standalone embedded preview");
+    check(preview.getMainPixel(50, 50) == (alpha ? 0x338811 : 0x449922), "standalone embedded preview");
+    saved = Scripts.loadDataPack(legacy);
+    check(saved[0] === marker && saved[1] === 1, "slot 1 " + marker);
     preview.loadImages(legacy);
-    check(preview.getMainPixel(50, 50) == 0x3344aa, "legacy BMP fallback");
+    check(preview.getMainPixel(50, 50) == (alpha ? 0x3344aa : 0x4455bb), "legacy BMP fallback");
 }
 
 function renderCase() {
