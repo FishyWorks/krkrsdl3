@@ -83,6 +83,10 @@ class tTJSNI_BaseLayer;
 //---------------------------------------------------------------------------
 class TVPWindow : public iTVPLayerTreeOwner
 {
+#ifdef _KRKRSDL3_INSPECTION
+    friend class TVPLayerInspection;
+    tjs_uint64 InspectionId = 0;
+#endif
     // script 绑定（tTJSNI_Window）通过本类操作窗口
     iTJSDispatch2* Owner = nullptr; //!< 对应的 TJS Window 对象（由脚本绑定设置）
     tTJSVariant DrawDeviceObject;   //!< Current Draw Device TJS2 Object

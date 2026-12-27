@@ -16,7 +16,78 @@ bool DevToolsWindow::visible() const
     return panel_ && !(SDL_GetWindowFlags(panel_) & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED));
 }
 
-static void drawRuntime(const RuntimeSnapshot& data, double toolsMs)
+void DevToolsWindow::loadFonts()
+{
+    auto* atlas = ImGui::GetIO().Fonts;
+    auto* font = atlas->AddFontDefaultVector();
+    fonts_.clear();
+    auto merge = [&](const std::string& path) {
+        SDL_PathInfo info{};
+        if (!SDL_GetPathInfo(path.c_str(), &info) || info.type != SDL_PATHTYPE_FILE || !info.size)
+            return false;
+        ImFontConfig config;
+        config.MergeMode = true;
+        if (!atlas->AddFontFromFileTTF(path.c_str(), 0, &config))
+            return false;
+        if (!fonts_.empty())
+            fonts_ += ", ";
+        fonts_ += path.substr(path.find_last_of("/\\") + 1);
+        return true;
+    };
+    const char* custom = SDL_getenv("KRKR_DEVTOOLS_FONT");
+    fontFallback_ = custom && *custom && !merge(custom);
+#ifdef _WIN32
+    if (const char* root = SDL_getenv("WINDIR"))
+    {
+        const auto dir = std::string(root) + "/Fonts/";
+        merge(dir + "msyh.ttc");
+        merge(dir + "meiryo.ttc");
+    }
+#else
+    if (!merge("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"))
+        merge("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc");
+#endif
+    if (!font->IsGlyphInFont(0x4e2d) || !font->IsGlyphInFont(0x3042))
+        if (const auto* base = SDL_GetBasePath())
+            merge(std::string(base) + "Res/DroidSansFallback.ttf");
+}
+
+void DevToolsWindow::updateScale()
+{
+    // The renderer already applies framebuffer density. Only scale UI coordinates here.
+    const float density = SDL_GetWindowPixelDensity(panel_);
+    float scale = SDL_GetWindowDisplayScale(panel_);
+    if (density > 0)
+        scale /= density;
+    if (scale <= 0)
+        scale = 1;
+    if (scale == scale_)
+        return;
+    auto& style = ImGui::GetStyle();
+    style = ImGuiStyle{};
+    style.FontSizeBase = 18;
+    style.WindowPadding = ImVec2(20, 18);
+    style.ItemSpacing = ImVec2(8, 10);
+    style.Colors[ImGuiCol_WindowBg] = ImVec4(0.075f, 0.09f, 0.12f, 1);
+    style.Colors[ImGuiCol_CheckMark] = ImVec4(0.36f, 0.85f, 0.76f, 1);
+    style.ScaleAllSizes(scale);
+    style.FontScaleDpi = scale;
+    if (!scale_)
+    {
+        SDL_Rect area{};
+        int width = int(800 * scale), height = int(560 * scale);
+        if (SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(panel_), &area))
+        {
+            width = (std::min)(width, area.w * 9 / 10);
+            height = (std::min)(height, area.h * 9 / 10);
+        }
+        SDL_SetWindowSize(panel_, width, height);
+    }
+    scale_ = scale;
+}
+
+static void drawRuntime(const RuntimeSnapshot& data, double toolsMs, float scale,
+                        const std::string& fonts, bool fallback)
 {
     ImGui::SeparatorText("Engine");
     ImGui::Text("KRKRSDL3 %s", data.version.c_str());
@@ -32,12 +103,20 @@ static void drawRuntime(const RuntimeSnapshot& data, double toolsMs)
     ImGui::Text("Logic        %.2f ms", data.logicMs);
     ImGui::Text("Render (CPU) %.2f ms", data.renderMs);
     ImGui::Text("Tools (CPU)  %.2f ms", toolsMs);
+    ImGui::SeparatorText("Display");
+    ImGui::Text("UI scale     %.0f%%", scale * 100);
+    ImGui::TextWrapped("Fonts        %s", fonts.empty() ? "ImGui default" : fonts.c_str());
+    if (fallback)
+        ImGui::TextDisabled("Custom font unavailable. Using fallback fonts.");
+    auto* font = ImGui::GetFont();
+    if (!font->IsGlyphInFont(0x4e2d) || !font->IsGlyphInFont(0x3042))
+        ImGui::TextWrapped("Missing CJK glyphs. Set KRKR_DEVTOOLS_FONT to a local font.");
 }
 
 void DevToolsWindow::drawConsole()
 {
     bool changed = consoleLog().refresh(logs_);
-    ImGui::SetNextItemWidth((std::max)(120.0f, ImGui::GetContentRegionAvail().x - 190));
+    ImGui::SetNextItemWidth((std::max)(120.0f, ImGui::GetContentRegionAvail().x - 190 * scale_));
     changed |= ImGui::InputTextWithHint("##search", "Search logs", search_, sizeof(search_));
     ImGui::SameLine();
     changed |= ImGui::Checkbox("Important only", &importantOnly_);
@@ -72,13 +151,17 @@ void DevToolsWindow::drawConsole()
     ImGui::EndChild();
 }
 
-void DevToolsWindow::render(const RuntimeSnapshot& snapshot)
+void DevToolsWindow::render(const RuntimeSnapshot& snapshot, LayerSource capture,
+                            SDL_Surface** readback)
 {
+    if (readback)
+        *readback = nullptr;
     if (!visible())
         return;
     const Uint64 start = SDL_GetTicksNS();
     auto* previous = ImGui::GetCurrentContext();
     ImGui::SetCurrentContext(context_);
+    updateScale();
     ImGui_ImplSDLRenderer3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
@@ -88,21 +171,40 @@ void DevToolsWindow::render(const RuntimeSnapshot& snapshot)
         ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings);
     ImGui::TextColored(ImVec4(0.36f, 0.85f, 0.76f, 1), "KRKR DevTools");
     ImGui::SameLine();
-    ImGui::TextDisabled(" /  F12 to hide");
+    ImGui::TextDisabled(" /  F12 to hide    1-3 to switch panels");
+    bool inspecting = false;
     if (ImGui::BeginTabBar("Panels"))
     {
-        if (ImGui::BeginTabItem("Runtime"))
+        auto tab = [this](const char* title, int number) {
+            return ImGui::BeginTabItem(title, nullptr,
+                requestedTab_ == number ? ImGuiTabItemFlags_SetSelected : 0);
+        };
+        if (tab("Runtime", 1))
         {
-            drawRuntime(snapshot, lastDrawMs_);
+            drawRuntime(snapshot, lastDrawMs_, scale_, fonts_, fontFallback_);
             ImGui::EndTabItem();
         }
-        if (ImGui::BeginTabItem("Console"))
+        if (tab("Console", 2))
         {
             drawConsole();
             ImGui::EndTabItem();
         }
+        if (tab("Layers", 3))
+        {
+            inspecting = true;
+            if (capture && start >= nextSample_)
+            {
+                layers_ = capture(session_, snapshot.frame, start);
+                nextSample_ = start + 200000000; // At most 5 snapshots per second.
+            }
+            drawLayers();
+            ImGui::EndTabItem();
+        }
         ImGui::EndTabBar();
     }
+    requestedTab_ = 0;
+    if (!inspecting)
+        nextSample_ = 0;
     ImGui::End();
     ImGui::Render();
     const bool wantsText = SDL_GetKeyboardFocus() == panel_ && ImGui::GetIO().WantTextInput;
@@ -116,6 +218,8 @@ void DevToolsWindow::render(const RuntimeSnapshot& snapshot)
     SDL_SetRenderDrawColor(renderer_, 24, 28, 36, 255);
     SDL_RenderClear(renderer_);
     ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), renderer_);
+    if (readback)
+        *readback = SDL_RenderReadPixels(renderer_, nullptr);
     SDL_RenderPresent(renderer_);
     ImGui::SetCurrentContext(previous);
     lastDrawMs_ = (SDL_GetTicksNS() - start) / 1e6;
@@ -123,6 +227,8 @@ void DevToolsWindow::render(const RuntimeSnapshot& snapshot)
 
 void DevToolsWindow::enable(SDL_Window* game)
 {
+    static std::uint64_t nextSession = 0;
+    session_ = ++nextSession;
     game_ = game;
     consoleLog().enable(true);
 }
@@ -152,7 +258,14 @@ void DevToolsWindow::toggle()
             SDL_DestroyProperties(props);
         // Keep the tool independent of the game's graphics context.
         if (panel_)
+        {
+#ifdef _WIN32
+            // Accelerate the UI without binding a second OpenGL context.
+            renderer_ = SDL_CreateRenderer(panel_, "direct3d11,software");
+#else
             renderer_ = SDL_CreateRenderer(panel_, "software");
+#endif
+        }
         if (!renderer_)
         {
             SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "DevTools: %s", SDL_GetError());
@@ -169,11 +282,8 @@ void DevToolsWindow::toggle()
         io.IniFilename = nullptr;
         io.LogFilename = nullptr;
         io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
-        auto& style = ImGui::GetStyle();
-        style.FontSizeBase = 18;
-        style.WindowPadding = ImVec2(20, 18);
-        style.ItemSpacing = ImVec2(8, 10);
-        style.Colors[ImGuiCol_WindowBg] = ImVec4(0.075f, 0.09f, 0.12f, 1);
+        loadFonts();
+        updateScale();
         const bool ready = ImGui_ImplSDL3_InitForSDLRenderer(panel_, renderer_) &&
                            ImGui_ImplSDLRenderer3_Init(renderer_);
         // The SDL backend otherwise starts text input on whichever window has focus.
@@ -186,6 +296,7 @@ void DevToolsWindow::toggle()
             return;
         }
     }
+    nextSample_ = 0;
     if (!SDL_ShowWindow(panel_))
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "DevTools: %s", SDL_GetError());
 }
@@ -208,6 +319,13 @@ bool DevToolsWindow::handleEvent(const SDL_Event& event)
     }
     if (target != panel_)
         return false;
+    if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat &&
+        event.key.scancode >= SDL_SCANCODE_1 && event.key.scancode <= SDL_SCANCODE_3 &&
+        !SDL_TextInputActive(panel_))
+    {
+        requestedTab_ = event.key.scancode - SDL_SCANCODE_1 + 1;
+        return true;
+    }
     if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST || event.type == SDL_EVENT_WINDOW_HIDDEN)
         SDL_StopTextInput(panel_);
     if (context_)
@@ -227,6 +345,10 @@ void DevToolsWindow::shutdown()
     if (game_)
         consoleLog().enable(false);
     game_ = nullptr;
+    layers_ = {};
+    selected_ = {};
+    nextSample_ = 0;
+    scale_ = 0;
     if (context_)
     {
         auto* previous = ImGui::GetCurrentContext();

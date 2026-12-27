@@ -52,17 +52,22 @@ static bool nativeClose(SDL_Window* window, krkrsdl3::DevToolsWindow& tools, boo
 }
 #endif
 
-static Uint64 engineHash(SDL_Window* panel)
+static Uint64 regionHash(krkrsdl3::DevToolsWindow& tools, const krkrsdl3::RuntimeSnapshot& sample,
+                         krkrsdl3::DevToolsWindow::LayerSource source = nullptr)
 {
-    SDL_Surface* frame = SDL_RenderReadPixels(SDL_GetRenderer(panel), nullptr);
+    SDL_Surface* frame = nullptr;
+    tools.render(sample, source, &frame);
     if (!frame)
         return 0;
     Uint64 hash = 0;
-    // Compare only the engine rows. The frame timings change on every draw.
-    for (int y = 0; y < frame->h / 3; ++y)
+    // Exclude changing frame numbers and timings from both regions.
+    const bool inspector = source != nullptr;
+    const int bpp = SDL_BYTESPERPIXEL(frame->format);
+    const int start = inspector ? frame->w * 55 / 100 : 0;
+    for (int y = inspector ? 130 : 0; y < (inspector ? frame->h : frame->h / 3); ++y)
     {
         const auto* pixels = static_cast<Uint8*>(frame->pixels) + y * frame->pitch;
-        for (int x = 0; x < frame->w * SDL_BYTESPERPIXEL(frame->format); ++x)
+        for (int x = start * bpp; x < frame->w * bpp; ++x)
             hash = hash * 31 + pixels[x];
     }
     SDL_DestroySurface(frame);
@@ -70,14 +75,30 @@ static Uint64 engineHash(SDL_Window* panel)
 }
 
 // Only run on the dummy driver, whose clipboard is local to the test process.
-static bool exerciseConsole(krkrsdl3::DevToolsWindow& tools, SDL_WindowID id,
+static bool exercisePanels(krkrsdl3::DevToolsWindow& tools, SDL_WindowID id,
                             const krkrsdl3::RuntimeSnapshot& sample)
 {
+    using namespace krkrsdl3;
+    static int samples = 0;
+    static bool replaced = false;
+    auto source = [](std::uint64_t session, std::uint64_t frame, std::uint64_t now) {
+        ++samples;
+        return LayerSnapshot{session, frame, now, {
+            {NodeKind::Window, 1, 0, 0, "Game", "Window"},
+            {NodeKind::Manager, 2, 1, 1, {}, "Manager"},
+            {NodeKind::Layer, 3, 2, 2, "Scene", "opaque"},
+            {NodeKind::Layer, 4, 3, 3, "Cast", "alpha"},
+            {NodeKind::Layer, replaced ? 9u : 5u, 4, 4, "Actor", "alpha"},
+            {NodeKind::Layer, 6, 4, 4, "Actor", "alpha"},
+            {NodeKind::Manager, 7, 1, 1, {}, "Manager"},
+            {NodeKind::Layer, 8, 7, 2, "Overlay", "alpha"}
+        }};
+    };
     auto draw = [&]() {
         for (int i = 0; i < 3; ++i)
-            tools.render(sample);
+            tools.render(sample, source);
     };
-    auto click = [&](float x, float y) {
+    auto move = [&](float x, float y) {
         SDL_Event e{};
         e.motion.type = SDL_EVENT_MOUSE_MOTION;
         e.motion.windowID = id;
@@ -85,7 +106,11 @@ static bool exerciseConsole(krkrsdl3::DevToolsWindow& tools, SDL_WindowID id,
         e.motion.y = y;
         CHECK(tools.handleEvent(e));
         draw();
-        e = {};
+        return true;
+    };
+    auto click = [&](float x, float y) {
+        CHECK(move(x, y));
+        SDL_Event e{};
         e.button.windowID = id;
         e.button.button = SDL_BUTTON_LEFT;
         e.button.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
@@ -130,6 +155,54 @@ static bool exerciseConsole(krkrsdl3::DevToolsWindow& tools, SDL_WindowID id,
     draw();
     CHECK(copy());
     CHECK(copied() == "12:00:03 Load again\n");
+    CHECK(samples == 0);
+    auto select = [&](SDL_Scancode code) {
+        auto e = key(id, SDL_EVENT_KEY_DOWN);
+        e.key.scancode = code;
+        CHECK(tools.handleEvent(e));
+        draw();
+        return true;
+    };
+    CHECK(select(SDL_SCANCODE_3));
+    CHECK(samples > 0);
+    // Move away before comparing the inspector so a layer tooltip can't overlap it.
+    auto inspector = [&]() -> Uint64 {
+        if (!move(20, 20))
+            return 0;
+        return regionHash(tools, sample, source);
+    };
+    const auto empty = inspector();
+    CHECK(empty);
+    CHECK(click(165, 252)); // First actor
+    const auto actor = inspector();
+    CHECK(actor && actor != empty);
+    CHECK(click(165, 280)); // Same name, different ID
+    const auto second = inspector();
+    CHECK(second && second != actor && second != empty);
+    CHECK(click(165, 252));
+    CHECK(inspector() == actor);
+    CHECK(click(168, 92)); // Collapse and expand without losing selection
+    CHECK(click(165, 280));
+    CHECK(inspector() == actor);
+    CHECK(click(60, 92));
+    CHECK(click(165, 280));
+    CHECK(inspector() == second);
+    CHECK(click(165, 252));
+    CHECK(inspector() == actor);
+    CHECK(tools.handleEvent(key(id, SDL_EVENT_KEY_DOWN)));
+    const auto hidden = samples;
+    replaced = true;
+    SDL_Delay(210);
+    draw();
+    CHECK(samples == hidden);
+    CHECK(tools.handleEvent(key(id, SDL_EVENT_KEY_DOWN)));
+    draw();
+    CHECK(samples > hidden && inspector() == empty);
+    CHECK(select(SDL_SCANCODE_1));
+    const auto stopped = samples;
+    SDL_Delay(210);
+    draw();
+    CHECK(samples == stopped);
     return true;
 }
 
@@ -148,19 +221,17 @@ static bool exercise(SDL_Window* game)
     SDL_free(windows);
     const auto panelId = SDL_GetWindowID(panel);
     CHECK(panelId != gameId && SDL_GetRenderer(panel));
+    std::printf("Tool renderer: %s\n", SDL_GetRendererName(SDL_GetRenderer(panel)));
     krkrsdl3::RuntimeSnapshot sample{"0.0.7", "vulkan", 320, 180, 640, 360};
     tools.render(sample);
-    tools.render(sample);
-    const auto first = engineHash(panel);
+    const auto first = regionHash(tools, sample);
     CHECK(first);
-    tools.render(sample);
-    CHECK(first == engineHash(panel));
+    CHECK(first == regionHash(tools, sample));
     sample.backend = "software";
-    tools.render(sample);
-    const auto changed = engineHash(panel);
+    const auto changed = regionHash(tools, sample);
     CHECK(changed && first != changed);
     if (SDL_strcmp(SDL_GetCurrentVideoDriver(), "dummy") == 0)
-        CHECK(exerciseConsole(tools, panelId, sample));
+        CHECK(exercisePanels(tools, panelId, sample));
     CHECK(ImGui::GetCurrentContext() == nullptr);
     CHECK(tools.handleEvent(key(panelId, SDL_EVENT_KEY_DOWN, true)));
     CHECK(tools.handleEvent(key(panelId, SDL_EVENT_KEY_UP)));

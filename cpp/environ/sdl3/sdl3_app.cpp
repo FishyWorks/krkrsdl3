@@ -898,7 +898,7 @@ SDL_AppResult SDL_AppIterate(void* appstate)
         FrameScope() { inFrame = true; }
         ~FrameScope() { inFrame = nested; }
     } frame;
-    static Uint64 previousStart = 0;
+    static Uint64 previousDrawStart = 0, frameNumber = 0, previousDrawFrame = 0;
     const bool measure = !frame.nested && krkrsdl3::desktopTools().visible();
     const Uint64 start = measure ? SDL_GetTicksNS() : 0;
 #endif
@@ -917,20 +917,29 @@ SDL_AppResult SDL_AppIterate(void* appstate)
     // 合成器完成渲染（清屏/绘制/呈现全部由当前渲染后端负责）
     krkrsdl3::TVPRenderOnce(RW, RH);
 #ifdef _KRKRSDL3_DEVTOOLS
-    if (measure)
+    if (!frame.nested)
+    {
+        ++frameNumber;
+        if (!measure)
+            previousDrawStart = 0;
+    }
+    // Limit the independent tool UI to 30 Hz. Count every outer game frame.
+    if (measure && (!previousDrawStart || start - previousDrawStart >= 1000000000 / 30))
     {
         const Uint64 end = SDL_GetTicksNS();
         const auto* backend = krkrsdl3::TVPGetRenderBackend();
         krkrsdl3::RuntimeSnapshot sample{KRKRSDL3_DEVTOOLS_VERSION,
                                         backend ? backend->GetName() : "unavailable", RW, RH};
         SDL_GetWindowSizeInPixels(tvp_window, &sample.pixelWidth, &sample.pixelHeight);
-        sample.frameMs = previousStart ? (start - previousStart) / 1e6 : 0;
+        sample.frame = frameNumber;
+        if (previousDrawStart)
+            sample.frameMs = (start - previousDrawStart) / 1e6 / (frameNumber - previousDrawFrame);
+        previousDrawStart = start;
+        previousDrawFrame = frameNumber;
         sample.logicMs = (renderStart - start) / 1e6;
         sample.renderMs = (end - renderStart) / 1e6;
-        krkrsdl3::desktopTools().render(sample);
+        krkrsdl3::desktopTools().render(sample, krkrsdl3::captureLayers);
     }
-    if (!frame.nested)
-        previousStart = start;
 #endif
     // 自动测试分支
     if (krkrsdl3::TVPAutoTestActive())

@@ -24,6 +24,11 @@ if(MSVC)
 endif()
 add_test(NAME compositor_sprites COMMAND compositor_sprites)
 
+add_executable(layer_snapshot layer_snapshot.cpp)
+target_compile_features(layer_snapshot PRIVATE cxx_std_17)
+target_include_directories(layer_snapshot PRIVATE ../environ)
+add_test(NAME layer_snapshot COMMAND layer_snapshot)
+
 option(TEST_DEVTOOLS_WINDOW "Exercise the desktop window using SDL3's dummy driver" OFF)
 if(TEST_DEVTOOLS_WINDOW)
     find_package(Threads REQUIRED)
@@ -35,7 +40,8 @@ if(TEST_DEVTOOLS_WINDOW)
 
     find_package(SDL3 CONFIG REQUIRED)
     find_package(imgui CONFIG REQUIRED)
-    add_executable(devtools_window devtools_window.cpp ../environ/sdl3/DevToolsWindow.cpp)
+    add_executable(devtools_window devtools_window.cpp ../environ/sdl3/DevToolsWindow.cpp
+                   ../environ/sdl3/LayerPanel.cpp)
     target_compile_features(devtools_window PRIVATE cxx_std_17)
     target_include_directories(devtools_window PRIVATE ../environ/sdl3)
     target_link_libraries(devtools_window PRIVATE SDL3::SDL3 imgui::imgui)

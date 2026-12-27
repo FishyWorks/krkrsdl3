@@ -25,7 +25,9 @@ else()
 endif()
 
 if(ENABLE_DEVTOOLS)
-    list(APPEND KRKRSDL_ENVIRON_SRC ${KRKRSDL_ENVIRON_PATH}/sdl3/DevToolsWindow.cpp)
+    list(APPEND KRKRSDL_ENVIRON_SRC
+        ${KRKRSDL_ENVIRON_PATH}/sdl3/DevToolsWindow.cpp
+        ${KRKRSDL_ENVIRON_PATH}/sdl3/LayerPanel.cpp)
 endif()
 
 if(ANDROID)

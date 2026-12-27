@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 
 namespace krkrsdl3
@@ -12,5 +13,6 @@ struct RuntimeSnapshot
     int width = 0, height = 0;
     int pixelWidth = 0, pixelHeight = 0;
     double frameMs = 0, logicMs = 0, renderMs = 0;
+    std::uint64_t frame = 0;
 };
 }
