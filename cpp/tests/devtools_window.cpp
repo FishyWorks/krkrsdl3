@@ -156,6 +156,60 @@ static bool exercisePanels(krkrsdl3::DevToolsWindow& tools, SDL_WindowID id,
     CHECK(copy());
     CHECK(copied() == "12:00:03 Load again\n");
     CHECK(samples == 0);
+    // The native candidate window should follow the caret in the tool, never the game.
+    auto* panel = SDL_GetWindowFromID(id);
+    auto* game = SDL_GetWindowParent(panel);
+    const SDL_Rect original{11, 12, 13, 14};
+    CHECK(SDL_SetTextInputArea(game, &original, 5));
+    CHECK(click(250, 94));
+    SDL_Rect start{}, end{}, untouched{};
+    int cursor = 0;
+    CHECK(SDL_GetTextInputArea(panel, &start, &cursor));
+    const int x = start.x + cursor;
+    CHECK(x > 0 && start.y > 56 && start.y < 128 && start.h > 0);
+    SDL_Event editing{};
+    editing.edit.type = SDL_EVENT_TEXT_EDITING;
+    editing.edit.windowID = id;
+    editing.edit.text = "zhong";
+    CHECK(tools.handleEvent(editing));
+    draw();
+    CHECK(SDL_GetTextInputArea(panel, &end, &cursor));
+    CHECK(end.x + cursor == x);
+    // The first key after refocusing can arrive before the next UI frame
+    // restarts SDL text input. A digit still belongs to the search field.
+    SDL_Event focus{};
+    focus.window.windowID = id;
+    focus.window.type = SDL_EVENT_WINDOW_FOCUS_LOST;
+    CHECK(tools.handleEvent(focus));
+    CHECK(!SDL_TextInputActive(panel));
+    focus.window.type = SDL_EVENT_WINDOW_FOCUS_GAINED;
+    CHECK(tools.handleEvent(focus));
+    auto digit = key(id, SDL_EVENT_KEY_DOWN);
+    digit.key.scancode = SDL_SCANCODE_3;
+    digit.key.key = SDLK_3;
+    CHECK(tools.handleEvent(digit));
+    digit.type = SDL_EVENT_KEY_UP;
+    CHECK(tools.handleEvent(digit));
+    draw();
+    CHECK(samples == 0);
+    text.text.text = u8"3\u4e2d\u3042";
+    CHECK(tools.handleEvent(text));
+    draw();
+    CHECK(SDL_GetTextInputArea(panel, &end, &cursor));
+    CHECK(end.x + cursor > x && end.y == start.y);
+    CHECK(SDL_GetTextInputArea(game, &untouched, &cursor));
+    CHECK(SDL_RectsEqual(&original, &untouched) && cursor == 5);
+    // A queued commit after F12 must not edit an invisible field on the next frame.
+    CHECK(tools.handleEvent(key(id, SDL_EVENT_KEY_DOWN)));
+    CHECK(!tools.visible() && !SDL_TextInputActive(panel));
+    text.text.text = "late";
+    CHECK(tools.handleEvent(text));
+    CHECK(tools.handleEvent(key(SDL_GetWindowID(game), SDL_EVENT_KEY_DOWN)));
+    log.append(u8"Load3\u4e2d\u3042", true);
+    draw();
+    CHECK(copy());
+    CHECK(copied() == u8"Load3\u4e2d\u3042\n");
+    CHECK(SDL_SetTextInputArea(game, nullptr, 0));
     auto select = [&](SDL_Scancode code) {
         auto e = key(id, SDL_EVENT_KEY_DOWN);
         e.key.scancode = code;

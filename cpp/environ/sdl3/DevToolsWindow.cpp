@@ -333,8 +333,19 @@ void DevToolsWindow::toggle()
         updateScale(firstOpen);
         const bool ready = ImGui_ImplSDL3_InitForSDLRenderer(panel_, renderer_) &&
                            ImGui_ImplSDLRenderer3_Init(renderer_);
-        // The SDL backend otherwise starts text input on whichever window has focus.
-        ImGui::GetPlatformIO().Platform_SetImeDataFn = nullptr;
+        // The default backend may start text input on the game after a focus change.
+        // Keep caret placement and text input ownership local to this panel.
+        auto& platform = ImGui::GetPlatformIO();
+        platform.Platform_ImeUserData = panel_;
+        platform.Platform_SetImeDataFn = [](ImGuiContext*, ImGuiViewport* viewport,
+                                            ImGuiPlatformImeData* data) {
+            auto* window = static_cast<SDL_Window*>(ImGui::GetPlatformIO().Platform_ImeUserData);
+            // Both APIs use logical window coordinates, including on HiDPI displays.
+            const SDL_Rect caret{int(data->InputPos.x - viewport->Pos.x),
+                                 int(data->InputPos.y - viewport->Pos.y),
+                                 1, int(data->InputLineHeight)};
+            SDL_SetTextInputArea(window, data->WantVisible ? &caret : nullptr, 0);
+        };
         ImGui::SetCurrentContext(previous);
         if (!ready)
         {
@@ -369,20 +380,29 @@ bool DevToolsWindow::handleEvent(const SDL_Event& event)
     }
     if (target != panel_)
         return false;
-    if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat &&
-        event.key.scancode >= SDL_SCANCODE_1 && event.key.scancode <= SDL_SCANCODE_3 &&
-        !SDL_TextInputActive(panel_))
-    {
-        requestedTab_ = event.key.scancode - SDL_SCANCODE_1 + 1;
+    // Don't replay queued edits when a hidden panel next runs an ImGui frame.
+    // Key releases and focus notifications still need to reach the backend.
+    if ((event.type == SDL_EVENT_TEXT_INPUT || event.type == SDL_EVENT_TEXT_EDITING ||
+         event.type == SDL_EVENT_KEY_DOWN) && !visible())
         return true;
-    }
     if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST || event.type == SDL_EVENT_WINDOW_HIDDEN)
         SDL_StopTextInput(panel_);
     if (context_)
     {
         auto* previous = ImGui::GetCurrentContext();
         ImGui::SetCurrentContext(context_);
-        ImGui_ImplSDL3_ProcessEvent(&event);
+        // SDL stops text input on blur, but the search field can still be active.
+        // Restore it before queued keystrokes are dispatched, without waiting for render().
+        const bool editing = ImGui::GetIO().WantTextInput;
+        if (event.type == SDL_EVENT_WINDOW_FOCUS_GAINED && editing && visible() &&
+            SDL_GetKeyboardFocus() == panel_ && !SDL_TextInputActive(panel_))
+            SDL_StartTextInput(panel_);
+        if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat &&
+            event.key.scancode >= SDL_SCANCODE_1 && event.key.scancode <= SDL_SCANCODE_3 &&
+            !editing && !SDL_TextInputActive(panel_))
+            requestedTab_ = event.key.scancode - SDL_SCANCODE_1 + 1;
+        else
+            ImGui_ImplSDL3_ProcessEvent(&event);
         ImGui::SetCurrentContext(previous);
     }
     if (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
