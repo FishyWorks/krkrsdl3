@@ -87,7 +87,7 @@ static void TVPCleanupLoggingHandlerVector()
 {
     // eliminate empty
     std::vector<tTJSVariantClosure>::iterator i;
-    for (i = TVPLoggingHandlerVector.begin(); i != TVPLoggingHandlerVector.end(); i++)
+    for (i = TVPLoggingHandlerVector.begin(); i != TVPLoggingHandlerVector.end();)
     {
         if (!i->Object)
         {
