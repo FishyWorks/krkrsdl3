@@ -105,11 +105,9 @@ TVPWindow::~TVPWindow()
 
     if (pSprite != NULL)
     {
-        if (pSprite->texture != nullptr)
-        {
-            krkrsdl3::TVPDepartTexture(pSprite);
-            krkrsdl3::TVPDestroyTexture(pSprite);
-        }
+        // DrawDevice may already have released the borrowed GPU texture.
+        krkrsdl3::TVPDepartTexture(pSprite);
+        krkrsdl3::TVPDestroyTexture(pSprite);
         delete pSprite;
         pSprite = nullptr;
     }

@@ -1,6 +1,4 @@
-#include "tjsCommHead.h"
 #include "TVPCompositor.h"
-#include "Platform.h"
 
 #include <algorithm>
 #include <vector>
@@ -122,14 +120,9 @@ void TVPJoinTexture(TVPSprite* sp)
 // 素材离开渲染
 void TVPDepartTexture(TVPSprite* sp)
 {
-    for (size_t i = 0; i < renderTexture.size(); i++)
-    {
-        if (renderTexture.at(i)->texture == sp->texture)
-        {
-            renderTexture.erase(renderTexture.begin() + i);
-            break;
-        }
-    }
+    // A texture handle may be shared or already cleared by the draw device.
+    renderTexture.erase(std::remove(renderTexture.begin(), renderTexture.end(), sp),
+                        renderTexture.end());
 }
 
 // 统一 letterbox 计算：保持宽高比地缩放并居中（所有后端共用同一套行为）
