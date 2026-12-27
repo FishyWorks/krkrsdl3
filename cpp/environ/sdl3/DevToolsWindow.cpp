@@ -18,14 +18,6 @@ bool DevToolsWindow::visible() const
 
 static void drawRuntime(const RuntimeSnapshot& data, double toolsMs)
 {
-    ImGui::SetNextWindowPos(ImVec2(0, 0));
-    ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize);
-    ImGui::Begin("Runtime", nullptr, ImGuiWindowFlags_NoDecoration |
-        ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
-    ImGui::TextColored(ImVec4(0.36f, 0.85f, 0.76f, 1), "KRKR DevTools");
-    ImGui::SameLine();
-    ImGui::TextDisabled(" /  Runtime");
-    ImGui::Spacing();
     ImGui::SeparatorText("Engine");
     ImGui::Text("KRKRSDL3 %s", data.version.c_str());
     ImGui::Text("Renderer     %s", data.backend.c_str());
@@ -40,9 +32,44 @@ static void drawRuntime(const RuntimeSnapshot& data, double toolsMs)
     ImGui::Text("Logic        %.2f ms", data.logicMs);
     ImGui::Text("Render (CPU) %.2f ms", data.renderMs);
     ImGui::Text("Tools (CPU)  %.2f ms", toolsMs);
-    ImGui::Spacing();
-    ImGui::TextDisabled("F12   Toggle inspector");
-    ImGui::End();
+}
+
+void DevToolsWindow::drawConsole()
+{
+    bool changed = consoleLog().refresh(logs_);
+    ImGui::SetNextItemWidth((std::max)(120.0f, ImGui::GetContentRegionAvail().x - 190));
+    changed |= ImGui::InputTextWithHint("##search", "Search logs", search_, sizeof(search_));
+    ImGui::SameLine();
+    changed |= ImGui::Checkbox("Important only", &importantOnly_);
+    if (changed)
+        filtered_ = logs_.filteredText(search_, importantOnly_);
+
+    ImGui::BeginDisabled(filtered_.empty());
+    if (ImGui::Button("Copy filtered"))
+        ImGui::SetClipboardText(filtered_.c_str());
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button("Clear view"))
+    {
+        logs_.clear();
+        filtered_.clear();
+    }
+    ImGui::SameLine();
+    ImGui::TextDisabled("%zu entries  /  %llu expired", logs_.entries.size(),
+                        static_cast<unsigned long long>(logs_.dropped));
+
+    if (ImGui::BeginChild("Log entries", ImVec2(0, 0), ImGuiChildFlags_Borders,
+                          ImGuiWindowFlags_HorizontalScrollbar))
+    {
+        const bool follow = ImGui::GetScrollY() >= ImGui::GetScrollMaxY();
+        if (filtered_.empty())
+            ImGui::TextDisabled(logs_.entries.empty() ? "Waiting for logs" : "No matches");
+        else
+            ImGui::TextUnformatted(filtered_.data(), filtered_.data() + filtered_.size());
+        if (follow && changed)
+            ImGui::SetScrollHereY(1);
+    }
+    ImGui::EndChild();
 }
 
 void DevToolsWindow::render(const RuntimeSnapshot& snapshot)
@@ -55,8 +82,37 @@ void DevToolsWindow::render(const RuntimeSnapshot& snapshot)
     ImGui_ImplSDLRenderer3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
-    drawRuntime(snapshot, lastDrawMs_);
+    ImGui::SetNextWindowPos(ImVec2(0, 0));
+    ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize);
+    ImGui::Begin("KRKR DevTools", nullptr, ImGuiWindowFlags_NoTitleBar |
+        ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings);
+    ImGui::TextColored(ImVec4(0.36f, 0.85f, 0.76f, 1), "KRKR DevTools");
+    ImGui::SameLine();
+    ImGui::TextDisabled(" /  F12 to hide");
+    if (ImGui::BeginTabBar("Panels"))
+    {
+        if (ImGui::BeginTabItem("Runtime"))
+        {
+            drawRuntime(snapshot, lastDrawMs_);
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("Console"))
+        {
+            drawConsole();
+            ImGui::EndTabItem();
+        }
+        ImGui::EndTabBar();
+    }
+    ImGui::End();
     ImGui::Render();
+    const bool wantsText = SDL_GetKeyboardFocus() == panel_ && ImGui::GetIO().WantTextInput;
+    if (wantsText != SDL_TextInputActive(panel_))
+    {
+        if (wantsText)
+            SDL_StartTextInput(panel_);
+        else
+            SDL_StopTextInput(panel_);
+    }
     SDL_SetRenderDrawColor(renderer_, 24, 28, 36, 255);
     SDL_RenderClear(renderer_);
     ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), renderer_);
@@ -68,6 +124,7 @@ void DevToolsWindow::render(const RuntimeSnapshot& snapshot)
 void DevToolsWindow::enable(SDL_Window* game)
 {
     game_ = game;
+    consoleLog().enable(true);
 }
 
 void DevToolsWindow::toggle()
@@ -84,8 +141,8 @@ void DevToolsWindow::toggle()
         if (props && SDL_SetPointerProperty(props, SDL_PROP_WINDOW_CREATE_PARENT_POINTER, game_))
         {
             SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, "KRKR DevTools");
-            SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, 520);
-            SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, 480);
+            SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, 800);
+            SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, 560);
             SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_FLAGS_NUMBER,
                                   SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY |
                                   SDL_WINDOW_HIDDEN);
@@ -119,6 +176,8 @@ void DevToolsWindow::toggle()
         style.Colors[ImGuiCol_WindowBg] = ImVec4(0.075f, 0.09f, 0.12f, 1);
         const bool ready = ImGui_ImplSDL3_InitForSDLRenderer(panel_, renderer_) &&
                            ImGui_ImplSDLRenderer3_Init(renderer_);
+        // The SDL backend otherwise starts text input on whichever window has focus.
+        ImGui::GetPlatformIO().Platform_SetImeDataFn = nullptr;
         ImGui::SetCurrentContext(previous);
         if (!ready)
         {
@@ -149,6 +208,8 @@ bool DevToolsWindow::handleEvent(const SDL_Event& event)
     }
     if (target != panel_)
         return false;
+    if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST || event.type == SDL_EVENT_WINDOW_HIDDEN)
+        SDL_StopTextInput(panel_);
     if (context_)
     {
         auto* previous = ImGui::GetCurrentContext();
@@ -163,6 +224,8 @@ bool DevToolsWindow::handleEvent(const SDL_Event& event)
 
 void DevToolsWindow::shutdown()
 {
+    if (game_)
+        consoleLog().enable(false);
     game_ = nullptr;
     if (context_)
     {

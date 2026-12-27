@@ -10,6 +10,9 @@
 //---------------------------------------------------------------------------
 #include "tjsCommHead.h"
 #include "TVPDebug.h"
+#ifdef _KRKRSDL3_DEVTOOLS
+#include "ConsoleLog.h"
+#endif
 
 #include "TVPSystem.h"
 #include "TVPMsg.h"
@@ -403,6 +406,10 @@ void TVPAddLog(const ttstr& line, bool appendtoimportant)
     *p = TJS_N(' ');
     p++;
     TJS_strcpy(p, line.c_str());
+#ifdef _KRKRSDL3_DEVTOOLS
+    // Capture the outer message before a script handler can log another one.
+    krkrsdl3::consoleLog().append({buf.c_str(), static_cast<size_t>(buf.GetLen())}, appendtoimportant);
+#endif
     if (TVPOnLog)
         TVPOnLog(buf);
 #ifdef ENABLE_DEBUGGER

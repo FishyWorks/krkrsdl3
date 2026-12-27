@@ -69,6 +69,70 @@ static Uint64 engineHash(SDL_Window* panel)
     return hash;
 }
 
+// Only run on the dummy driver, whose clipboard is local to the test process.
+static bool exerciseConsole(krkrsdl3::DevToolsWindow& tools, SDL_WindowID id,
+                            const krkrsdl3::RuntimeSnapshot& sample)
+{
+    auto draw = [&]() {
+        for (int i = 0; i < 3; ++i)
+            tools.render(sample);
+    };
+    auto click = [&](float x, float y) {
+        SDL_Event e{};
+        e.motion.type = SDL_EVENT_MOUSE_MOTION;
+        e.motion.windowID = id;
+        e.motion.x = x;
+        e.motion.y = y;
+        CHECK(tools.handleEvent(e));
+        draw();
+        e = {};
+        e.button.windowID = id;
+        e.button.button = SDL_BUTTON_LEFT;
+        e.button.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+        CHECK(tools.handleEvent(e));
+        draw();
+        e.button.type = SDL_EVENT_MOUSE_BUTTON_UP;
+        CHECK(tools.handleEvent(e));
+        draw();
+        return true;
+    };
+    auto copy = [&]() {
+        CHECK(click(68, 128));
+        return true;
+    };
+    auto copied = []() {
+        char* value = SDL_GetClipboardText();
+        std::string text = value ? value : "";
+        SDL_free(value);
+        return text;
+    };
+    auto& log = krkrsdl3::consoleLog();
+    log.append("12:00:00 Load 100%", false);
+    log.append("12:00:01 Load map", true);
+    log.append("12:00:02 Other", true);
+    CHECK(click(145, 56)); // Console tab
+    CHECK(copy());
+    CHECK(copied() == "12:00:00 Load 100%\n12:00:01 Load map\n12:00:02 Other\n");
+    CHECK(click(55, 94)); // Search
+    SDL_Event text{};
+    text.text.type = SDL_EVENT_TEXT_INPUT;
+    text.text.windowID = id;
+    text.text.text = "load";
+    CHECK(tools.handleEvent(text));
+    draw();
+    CHECK(copy());
+    CHECK(copied() == "12:00:00 Load 100%\n12:00:01 Load map\n");
+    CHECK(click(610, 94)); // Important only
+    CHECK(copy());
+    CHECK(copied() == "12:00:01 Load map\n");
+    CHECK(click(210, 128)); // Clear view
+    log.append("12:00:03 Load again", true);
+    draw();
+    CHECK(copy());
+    CHECK(copied() == "12:00:03 Load again\n");
+    return true;
+}
+
 static bool exercise(SDL_Window* game)
 {
     using krkrsdl3::DevToolsWindow;
@@ -95,6 +159,8 @@ static bool exercise(SDL_Window* game)
     tools.render(sample);
     const auto changed = engineHash(panel);
     CHECK(changed && first != changed);
+    if (SDL_strcmp(SDL_GetCurrentVideoDriver(), "dummy") == 0)
+        CHECK(exerciseConsole(tools, panelId, sample));
     CHECK(ImGui::GetCurrentContext() == nullptr);
     CHECK(tools.handleEvent(key(panelId, SDL_EVENT_KEY_DOWN, true)));
     CHECK(tools.handleEvent(key(panelId, SDL_EVENT_KEY_UP)));

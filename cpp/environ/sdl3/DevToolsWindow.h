@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../RuntimeSnapshot.h"
+#include "../ConsoleLog.h"
 #include <SDL3/SDL.h>
 
 struct ImGuiContext;
@@ -25,12 +26,17 @@ public:
 
 private:
     void toggle();
+    void drawConsole();
 
     SDL_Window* game_ = nullptr;
     SDL_Window* panel_ = nullptr;
     SDL_Renderer* renderer_ = nullptr;
     ImGuiContext* context_ = nullptr;
     double lastDrawMs_ = 0;
+    ConsoleSnapshot logs_;
+    char search_[256]{};
+    bool importantOnly_ = false;
+    std::string filtered_;
 };
 
 DevToolsWindow& desktopTools();

@@ -107,6 +107,19 @@ win.onKeyDown = function(key, shift) {
 win.onKeyUp = function(key, shift) {
     if (key == VK_F12) Debug.message("GAME_F12_UP");
 };
+var consoleCalls = 0;
+function logHandler(line) {
+    global.consoleCalls++;
+    Debug.message("CONSOLE_NESTED");
+}
+Debug.addLoggingHandler(logHandler);
+Debug.notice("CONSOLE_IMPORTANT");
+Debug.removeLoggingHandler(logHandler);
+var consoleHistory = Debug.getLastLog(2);
+Debug.message("CONSOLE_AFTER_REMOVE");
+if (consoleCalls == 1 && consoleHistory.indexOf("CONSOLE_IMPORTANT") >= 0 &&
+    consoleHistory.indexOf("CONSOLE_NESTED") > consoleHistory.indexOf("CONSOLE_IMPORTANT"))
+    Debug.message("CONSOLE_HANDLER_OK");
 var originalCloseQuery = win.onCloseQuery;
 var closeRequests = 0;
 win.onCloseQuery = function(canClose) {
@@ -216,7 +229,8 @@ win.onCloseQuery = function(canClose) {
         for marker in ("MODAL_CANCEL_OK", "MODAL_ACCEPT_OK", "MODAL_CLOSE_OK"):
             if data.count(marker) != 1:
                 raise RuntimeError(f"Missing {marker}, see {log}")
-    for marker in ("GAME_CLOSE_QUERY_1", "GAME_CLOSE_QUERY_2"):
+    for marker in ("CONSOLE_NESTED", "CONSOLE_IMPORTANT", "CONSOLE_HANDLER_OK",
+                   "GAME_CLOSE_QUERY_1", "GAME_CLOSE_QUERY_2"):
         if data.count(marker) != 1 or saved.count(marker) != 1:
             raise RuntimeError(f"Unexpected logging callback or file output for {marker}, see {log}")
 

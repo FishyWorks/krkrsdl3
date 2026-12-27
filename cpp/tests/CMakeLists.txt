@@ -26,6 +26,13 @@ add_test(NAME compositor_sprites COMMAND compositor_sprites)
 
 option(TEST_DEVTOOLS_WINDOW "Exercise the desktop window using SDL3's dummy driver" OFF)
 if(TEST_DEVTOOLS_WINDOW)
+    find_package(Threads REQUIRED)
+    add_executable(console_log console_log.cpp)
+    target_compile_features(console_log PRIVATE cxx_std_17)
+    target_include_directories(console_log PRIVATE ../environ)
+    target_link_libraries(console_log PRIVATE Threads::Threads)
+    add_test(NAME console_log COMMAND console_log)
+
     find_package(SDL3 CONFIG REQUIRED)
     find_package(imgui CONFIG REQUIRED)
     add_executable(devtools_window devtools_window.cpp ../environ/sdl3/DevToolsWindow.cpp)
