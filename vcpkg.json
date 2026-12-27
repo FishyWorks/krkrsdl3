@@ -45,6 +45,15 @@
         }
     ],
     "features": {
+        "devtools": {
+            "description": "Desktop inspector with the SDL3 platform and renderer backends",
+            "dependencies": [
+                {
+                    "name": "imgui",
+                    "features": ["sdl3-binding", "sdl3-renderer-binding"]
+                }
+            ]
+        },
         "theora": {
             "description": "Use the standalone libtheora video decoder",
             "dependencies": ["libtheora"]

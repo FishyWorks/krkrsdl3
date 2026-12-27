@@ -1,0 +1,62 @@
+// Open Layers and select the first actor. Click the blue background to advance.
+Plugins.link("DrawDeviceD2Dm.dll");
+var win = new Window();
+win.caption = "Layer inspection";
+win.setInnerSize(640, 360);
+var dd = new DrawDeviceD2D();
+dd.setSize(640, 360);
+win.drawDevice = dd;
+
+var base = new Layer(win, null);
+base.name = "Scene";
+base.setSize(640, 360);
+base.setImageSize(640, 360);
+base.fillRect(0, 0, 640, 360, 0xff223d61);
+base.visible = true;
+
+var group = new Layer(win, base);
+group.name = "Cast";
+group.setSize(320, 180);
+group.setPos(160, 90);
+group.visible = false;
+function makeActor(x) {
+    var actor = new Layer(global.win, global.group);
+    actor.name = "角色 / ひかり";
+    actor.setSize(72, 124);
+    actor.setImageSize(72, 124);
+    actor.fillRect(0, 0, 72, 124, 0xff68dac1);
+    actor.setPos(x, 26);
+    actor.visible = true;
+    return actor;
+}
+var first = makeActor(-12);
+var second = makeActor(190);
+second.opacity = 0;
+
+var overlay = new Layer(win, null);
+overlay.name = "Overlay";
+overlay.setSize(80, 40);
+overlay.setImageSize(80, 40);
+overlay.fillRect(0, 0, 80, 40, 0xffe6b85b);
+overlay.viewState.setRect(530, 24, 610, 64, 0);
+overlay.viewState.order = 2;
+overlay.visible = true;
+dd.setScreenRect(0, 0, 640, 360);
+var step = 0;
+base.onClick = function(x, y) {
+    global.step++;
+    if (global.step == 1) {
+        global.group.visible = true;
+        global.first.order = 1;
+        Debug.message("STEP_1 reordered");
+    } else if (global.step == 2) {
+        global.first.visible = false;
+        Debug.message("STEP_2 hidden");
+    } else if (global.step == 3) {
+        invalidate global.first;
+        global.first = global.makeActor(88);
+        Debug.message("STEP_3 rebuilt");
+    }
+};
+win.visible = true;
+Debug.notice("STEP_0 角色 / ひかり: hidden parent");
