@@ -1,7 +1,12 @@
 #include "DevToolsWindow.h"
+#include <climits>
 #include <imgui.h>
 #include <imgui_impl_sdl3.h>
 #include <imgui_impl_sdlrenderer3.h>
+#ifdef _WIN32
+#include <filesystem>
+#include <windows.h>
+#endif
 
 namespace krkrsdl3
 {
@@ -16,18 +21,54 @@ bool DevToolsWindow::visible() const
     return context_ && !(SDL_GetWindowFlags(panel_) & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED));
 }
 
+#ifdef _WIN32
+static auto mapSystemFont(const std::string& path, Uint64 size)
+{
+    std::unique_ptr<void, void (*)(void*)> view(nullptr, [](void* p) { UnmapViewOfFile(p); });
+    const auto file = CreateFileW(std::filesystem::u8path(path).c_str(), GENERIC_READ,
+                                  FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
+                                  OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+        return view;
+    const auto mapping = CreateFileMappingW(file, nullptr, PAGE_READONLY, 0, 0, nullptr);
+    CloseHandle(file);
+    if (mapping)
+    {
+        view.reset(MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, static_cast<SIZE_T>(size)));
+        CloseHandle(mapping);
+    }
+    return view;
+}
+#endif
+
 void DevToolsWindow::loadFonts()
 {
     auto* atlas = ImGui::GetIO().Fonts;
     auto* font = atlas->AddFontDefaultVector();
     fonts_.clear();
-    auto merge = [&](const std::string& path) {
+    auto merge = [&](const std::string& path, [[maybe_unused]] bool systemFont = false) {
         SDL_PathInfo info{};
-        if (!SDL_GetPathInfo(path.c_str(), &info) || info.type != SDL_PATHTYPE_FILE || !info.size)
+        if (!SDL_GetPathInfo(path.c_str(), &info) || info.type != SDL_PATHTYPE_FILE ||
+            !info.size || info.size > INT_MAX)
             return false;
         ImFontConfig config;
         config.MergeMode = true;
-        if (!atlas->AddFontFromFileTTF(path.c_str(), 0, &config))
+        ImFont* merged = nullptr;
+#ifdef _WIN32
+        if (systemFont)
+        {
+            if (auto view = mapSystemFont(path, info.size))
+            {
+                auto mapped = config;
+                mapped.FontDataOwnedByAtlas = false;
+                merged = atlas->AddFontFromMemoryTTF(view.get(), static_cast<int>(info.size),
+                                                     0, &mapped);
+                if (merged)
+                    fontViews_.push_back(std::move(view));
+            }
+        }
+#endif
+        if (!merged && !atlas->AddFontFromFileTTF(path.c_str(), 0, &config))
             return false;
         if (!fonts_.empty())
             fonts_ += ", ";
@@ -37,11 +78,14 @@ void DevToolsWindow::loadFonts()
     const char* custom = SDL_getenv("KRKR_DEVTOOLS_FONT");
     fontFallback_ = custom && *custom && !merge(custom);
 #ifdef _WIN32
-    if (const char* root = SDL_getenv("WINDIR"))
+    const char* root = SDL_getenv("WINDIR");
+    if (!root)
+        root = SDL_getenv("windir");
+    if (root)
     {
         const auto dir = std::string(root) + "/Fonts/";
-        merge(dir + "msyh.ttc");
-        merge(dir + "meiryo.ttc");
+        merge(dir + "msyh.ttc", true);
+        merge(dir + "meiryo.ttc", true);
     }
 #else
     if (!merge("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"))
@@ -372,6 +416,9 @@ void DevToolsWindow::releaseGraphics()
         ImGui::SetCurrentContext(previous == context_ ? nullptr : previous);
         context_ = nullptr;
     }
+#ifdef _WIN32
+    fontViews_.clear();
+#endif
     if (renderer_)
         SDL_DestroyRenderer(renderer_);
     renderer_ = nullptr;

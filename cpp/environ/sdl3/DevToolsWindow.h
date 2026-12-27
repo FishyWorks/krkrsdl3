@@ -4,6 +4,10 @@
 #include "../LayerSnapshot.h"
 #include "../ConsoleLog.h"
 #include <SDL3/SDL.h>
+#ifdef _WIN32
+#include <memory>
+#include <vector>
+#endif
 
 struct ImGuiContext;
 
@@ -45,6 +49,10 @@ private:
     double lastDrawMs_ = 0;
     float scale_ = 0;
     std::string fonts_;
+#ifdef _WIN32
+    // ImGui 1.92 reads font data on demand until the atlas is destroyed.
+    std::vector<std::unique_ptr<void, void (*)(void*)>> fontViews_;
+#endif
     bool fontFallback_ = false;
     ConsoleSnapshot logs_;
     char search_[256]{};
