@@ -1,0 +1,4 @@
+# Keep shell commands and lines inserted into FFmpeg's configure script valid on Unix.
+script/*.sh text eol=lf
+vcpkg/ports/ffmpeg/build.sh.in text eol=lf
+vcpkg/ports/ffmpeg/*.patch text eol=lf
