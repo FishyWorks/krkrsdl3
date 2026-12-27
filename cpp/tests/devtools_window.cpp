@@ -272,15 +272,27 @@ static bool exercise(SDL_Window* game)
     close.window.windowID = gameId;
     CHECK(!tools.handleEvent(close));
     close.window.windowID = panelId;
+    krkrsdl3::consoleLog().append("before close", false);
+    CHECK(SDL_StartTextInput(panel));
     CHECK(tools.handleEvent(close));
     CHECK(SDL_GetWindowFlags(panel) & SDL_WINDOW_HIDDEN);
+    CHECK(!SDL_TextInputActive(panel));
+    CHECK(!SDL_GetRenderer(panel));
+    CHECK(!tools.visible() && !regionHash(tools, sample));
+    krkrsdl3::consoleLog().append("while closed", false);
     CHECK(SDL_HideWindow(game) && SDL_ShowWindow(game));
     CHECK(SDL_GetWindowFlags(panel) & SDL_WINDOW_HIDDEN);
     CHECK(SDL_GetWindowFromID(gameId) == game);
     CHECK(tools.handleEvent(key(gameId, SDL_EVENT_KEY_DOWN)));
     CHECK(!(SDL_GetWindowFlags(panel) & SDL_WINDOW_HIDDEN));
+    auto* reopened = SDL_GetRenderer(panel);
+    CHECK(reopened && regionHash(tools, sample));
+    krkrsdl3::ConsoleSnapshot history;
+    CHECK(krkrsdl3::consoleLog().refresh(history));
+    CHECK(history.filteredText("", false).find("before close\nwhile closed\n") != std::string::npos);
     CHECK(tools.handleEvent(key(panelId, SDL_EVENT_KEY_DOWN)));
     CHECK(SDL_GetWindowFlags(panel) & SDL_WINDOW_HIDDEN);
+    CHECK(SDL_GetRenderer(panel) == reopened);
     CHECK(tools.handleEvent(key(gameId, SDL_EVENT_KEY_UP)));
     CHECK(tools.handleEvent(key(gameId, SDL_EVENT_KEY_DOWN)));
 #ifdef _WIN32
@@ -288,8 +300,10 @@ static bool exercise(SDL_Window* game)
     {
         CHECK(nativeClose(panel, tools, false));
         CHECK(SDL_GetWindowFlags(panel) & SDL_WINDOW_HIDDEN);
+        CHECK(!SDL_GetRenderer(panel));
         CHECK(tools.handleEvent(key(gameId, SDL_EVENT_KEY_DOWN)));
         CHECK(!(SDL_GetWindowFlags(panel) & SDL_WINDOW_HIDDEN));
+        CHECK(regionHash(tools, sample));
         CHECK(nativeClose(game, tools, true));
     }
 #endif

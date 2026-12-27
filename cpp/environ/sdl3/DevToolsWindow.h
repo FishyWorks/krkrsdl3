@@ -31,9 +31,11 @@ public:
 
 private:
     void toggle();
+    void releaseGraphics();
+    void destroyPanel();
     void drawConsole();
     void drawLayers();
-    void updateScale();
+    void updateScale(bool fitWindow = false);
     void loadFonts();
 
     SDL_Window* game_ = nullptr;

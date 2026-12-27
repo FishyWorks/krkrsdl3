@@ -13,7 +13,7 @@ DevToolsWindow& desktopTools()
 
 bool DevToolsWindow::visible() const
 {
-    return panel_ && !(SDL_GetWindowFlags(panel_) & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED));
+    return context_ && !(SDL_GetWindowFlags(panel_) & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED));
 }
 
 void DevToolsWindow::loadFonts()
@@ -52,7 +52,7 @@ void DevToolsWindow::loadFonts()
             merge(std::string(base) + "Res/DroidSansFallback.ttf");
 }
 
-void DevToolsWindow::updateScale()
+void DevToolsWindow::updateScale(bool fitWindow)
 {
     // The renderer already applies framebuffer density. Only scale UI coordinates here.
     const float density = SDL_GetWindowPixelDensity(panel_);
@@ -72,7 +72,7 @@ void DevToolsWindow::updateScale()
     style.Colors[ImGuiCol_CheckMark] = ImVec4(0.36f, 0.85f, 0.76f, 1);
     style.ScaleAllSizes(scale);
     style.FontScaleDpi = scale;
-    if (!scale_)
+    if (fitWindow)
     {
         SDL_Rect area{};
         int width = int(800 * scale), height = int(560 * scale);
@@ -235,12 +235,14 @@ void DevToolsWindow::enable(SDL_Window* game)
 
 void DevToolsWindow::toggle()
 {
-    if (panel_ && !(SDL_GetWindowFlags(panel_) & SDL_WINDOW_HIDDEN))
+    if (context_ && !(SDL_GetWindowFlags(panel_) & SDL_WINDOW_HIDDEN))
     {
+        SDL_StopTextInput(panel_);
         SDL_HideWindow(panel_);
         return;
     }
-    if (!panel_)
+    const bool firstOpen = !panel_;
+    if (firstOpen)
     {
         // Keep the game as the last top-level window for SDL_EVENT_QUIT.
         const SDL_PropertiesID props = SDL_CreateProperties();
@@ -256,6 +258,9 @@ void DevToolsWindow::toggle()
         }
         if (props)
             SDL_DestroyProperties(props);
+    }
+    if (!context_)
+    {
         // Keep the tool independent of the game's graphics context.
         if (panel_)
         {
@@ -269,9 +274,7 @@ void DevToolsWindow::toggle()
         if (!renderer_)
         {
             SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "DevTools: %s", SDL_GetError());
-            if (panel_)
-                SDL_DestroyWindow(panel_);
-            panel_ = nullptr;
+            destroyPanel();
             return;
         }
         auto* previous = ImGui::GetCurrentContext();
@@ -283,7 +286,7 @@ void DevToolsWindow::toggle()
         io.LogFilename = nullptr;
         io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
         loadFonts();
-        updateScale();
+        updateScale(firstOpen);
         const bool ready = ImGui_ImplSDL3_InitForSDLRenderer(panel_, renderer_) &&
                            ImGui_ImplSDLRenderer3_Init(renderer_);
         // The SDL backend otherwise starts text input on whichever window has focus.
@@ -292,13 +295,16 @@ void DevToolsWindow::toggle()
         if (!ready)
         {
             SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "DevTools: ImGui initialization failed");
-            shutdown();
+            destroyPanel();
             return;
         }
     }
     nextSample_ = 0;
     if (!SDL_ShowWindow(panel_))
+    {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "DevTools: %s", SDL_GetError());
+        destroyPanel();
+    }
 }
 
 bool DevToolsWindow::handleEvent(const SDL_Event& event)
@@ -336,18 +342,23 @@ bool DevToolsWindow::handleEvent(const SDL_Event& event)
         ImGui::SetCurrentContext(previous);
     }
     if (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
-        SDL_HideWindow(panel_);
+    {
+        SDL_StopTextInput(panel_);
+        // F12 keeps the UI warm. Closing releases graphics but keeps the log session
+        // and the hidden SDL window's identity, size and position for the next F12.
+        if (SDL_HideWindow(panel_))
+            releaseGraphics();
+    }
     return true;
 }
 
-void DevToolsWindow::shutdown()
+void DevToolsWindow::releaseGraphics()
 {
-    if (game_)
-        consoleLog().enable(false);
-    game_ = nullptr;
     layers_ = {};
     selected_ = {};
     nextSample_ = 0;
+    requestedTab_ = 0;
+    lastDrawMs_ = 0;
     scale_ = 0;
     if (context_)
     {
@@ -364,8 +375,22 @@ void DevToolsWindow::shutdown()
     if (renderer_)
         SDL_DestroyRenderer(renderer_);
     renderer_ = nullptr;
+}
+
+// Failed opens must discard the partial window without ending the game session.
+void DevToolsWindow::destroyPanel()
+{
+    releaseGraphics();
     if (panel_)
         SDL_DestroyWindow(panel_);
     panel_ = nullptr;
+}
+
+void DevToolsWindow::shutdown()
+{
+    if (game_)
+        consoleLog().enable(false);
+    game_ = nullptr;
+    destroyPanel();
 }
 }
