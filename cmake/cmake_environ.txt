@@ -24,6 +24,10 @@ else()
         )
 endif()
 
+if(ENABLE_DEVTOOLS)
+    list(APPEND KRKRSDL_ENVIRON_SRC ${KRKRSDL_ENVIRON_PATH}/sdl3/DevToolsWindow.cpp)
+endif()
+
 if(ANDROID)
     list(APPEND KRKRSDL_ENVIRON_SRC ${KRKRSDL_ENVIRON_PATH}/android/android_core.cpp)
     list(APPEND KRKRSDL_ENVIRON_SRC ${KRKRSDL_ENVIRON_PATH}/unix/unix_file.cpp)

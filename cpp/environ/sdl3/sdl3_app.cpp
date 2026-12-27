@@ -21,6 +21,9 @@
 #include "TVPSettings.h"
 #include "TVPCompositor.h"
 #include "TVPDebug.h"
+#ifdef _KRKRSDL3_DEVTOOLS
+#include "DevToolsWindow.h"
+#endif
 
 #include "backend/SWRenderBackend.h"
 #ifdef _KRKRSDL3_USE_OPENGL
@@ -247,6 +250,15 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[])
 
     // 初始化时不显示
     SDL_HideWindow(tvp_window);
+#ifdef _KRKRSDL3_DEVTOOLS
+    if (!krkrsdl3::TVPAutoTestOffscreen())
+    {
+        tTJSVariant devtools;
+        if (TVPGetCommandLine(TJS_N("-devtools"), &devtools) &&
+            (ttstr(devtools) == TJS_N("yes") || ttstr(devtools) == TJS_N("1")))
+            krkrsdl3::desktopTools().enable(tvp_window);
+    }
+#endif
 
     // 启动游戏
     Application = new tTVPApplication;
@@ -703,6 +715,10 @@ static float g_mouseDownY = 0.0f;
 
 SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event)
 {
+#ifdef _KRKRSDL3_DEVTOOLS
+    if (SDL_IsMainThread() && krkrsdl3::desktopTools().handleEvent(*event))
+        return SDL_APP_CONTINUE;
+#endif
     switch (event->type)
     {
         // 退出
@@ -873,6 +889,19 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event)
 
 SDL_AppResult SDL_AppIterate(void* appstate)
 {
+#ifdef _KRKRSDL3_DEVTOOLS
+    // TVPDrawSceneOnce may run an inner iteration during script execution.
+    static bool inFrame = false;
+    struct FrameScope
+    {
+        bool nested = inFrame;
+        FrameScope() { inFrame = true; }
+        ~FrameScope() { inFrame = nested; }
+    } frame;
+    static Uint64 previousStart = 0;
+    const bool measure = !frame.nested && krkrsdl3::desktopTools().visible();
+    const Uint64 start = measure ? SDL_GetTicksNS() : 0;
+#endif
     // 按住不动超过阈值 -> 补发左键按下
 #if defined(_KRKRSDL3_ANDROID) || defined(_KRKRSDL3_EMSCRIPTEN) || defined(_KRKRSDL3_IOS)
     pollHoldToPress();
@@ -882,8 +911,27 @@ SDL_AppResult SDL_AppIterate(void* appstate)
     // 写入缓冲区
     int RW = 1280, RH = 720;
     SDL_GetWindowSize(tvp_window, &RW, &RH);
+#ifdef _KRKRSDL3_DEVTOOLS
+    const Uint64 renderStart = measure ? SDL_GetTicksNS() : 0;
+#endif
     // 合成器完成渲染（清屏/绘制/呈现全部由当前渲染后端负责）
     krkrsdl3::TVPRenderOnce(RW, RH);
+#ifdef _KRKRSDL3_DEVTOOLS
+    if (measure)
+    {
+        const Uint64 end = SDL_GetTicksNS();
+        const auto* backend = krkrsdl3::TVPGetRenderBackend();
+        krkrsdl3::RuntimeSnapshot sample{KRKRSDL3_DEVTOOLS_VERSION,
+                                        backend ? backend->GetName() : "unavailable", RW, RH};
+        SDL_GetWindowSizeInPixels(tvp_window, &sample.pixelWidth, &sample.pixelHeight);
+        sample.frameMs = previousStart ? (start - previousStart) / 1e6 : 0;
+        sample.logicMs = (renderStart - start) / 1e6;
+        sample.renderMs = (end - renderStart) / 1e6;
+        krkrsdl3::desktopTools().render(sample);
+    }
+    if (!frame.nested)
+        previousStart = start;
+#endif
     // 自动测试分支
     if (krkrsdl3::TVPAutoTestActive())
     {
@@ -903,6 +951,9 @@ SDL_AppResult SDL_Fail()
 
 void SDL_AppQuit(void* appstate, SDL_AppResult result)
 {
+#ifdef _KRKRSDL3_DEVTOOLS
+    krkrsdl3::desktopTools().shutdown();
+#endif
     // -dump=PATH：退出前把最后一帧落盘
     const char* dumpPath = krkrsdl3::TVPAutoTestDumpPath();
     if (dumpPath && *dumpPath && !krkrsdl3::TVPAutoTestSaveFrame(dumpPath))

@@ -23,3 +23,21 @@ if(MSVC)
     target_compile_options(compositor_sprites PRIVATE /utf-8)
 endif()
 add_test(NAME compositor_sprites COMMAND compositor_sprites)
+
+option(TEST_DEVTOOLS_WINDOW "Exercise the desktop window using SDL3's dummy driver" OFF)
+if(TEST_DEVTOOLS_WINDOW)
+    find_package(SDL3 CONFIG REQUIRED)
+    find_package(imgui CONFIG REQUIRED)
+    add_executable(devtools_window devtools_window.cpp ../environ/sdl3/DevToolsWindow.cpp)
+    target_compile_features(devtools_window PRIVATE cxx_std_17)
+    target_include_directories(devtools_window PRIVATE ../environ/sdl3)
+    target_link_libraries(devtools_window PRIVATE SDL3::SDL3 imgui::imgui)
+    if(WIN32 AND TARGET SDL3::SDL3-shared)
+        add_custom_command(TARGET devtools_window POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "$<TARGET_FILE:SDL3::SDL3-shared>" "$<TARGET_FILE_DIR:devtools_window>"
+            VERBATIM)
+    endif()
+    add_test(NAME devtools_window COMMAND devtools_window dummy)
+    set_tests_properties(devtools_window PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy")
+endif()

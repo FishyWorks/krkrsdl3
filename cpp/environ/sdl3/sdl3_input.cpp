@@ -1,6 +1,9 @@
 #include "tjsCommHead.h"
 
 #include <SDL3_ttf/SDL_ttf.h>
+#ifdef _KRKRSDL3_DEVTOOLS
+#include "DevToolsWindow.h"
+#endif
 
 bool TVPInputQuery(const std::string& title, const std::string& prompt, std::string& value)
 {
@@ -83,6 +86,10 @@ bool TVPInputQuery(const std::string& title, const std::string& prompt, std::str
         SDL_Event e;
         while (SDL_PollEvent(&e))
         {
+#ifdef _KRKRSDL3_DEVTOOLS
+            if (krkrsdl3::desktopTools().handleEvent(e))
+                continue;
+#endif
             if (e.type == SDL_EVENT_QUIT)
             {
                 running = false;
