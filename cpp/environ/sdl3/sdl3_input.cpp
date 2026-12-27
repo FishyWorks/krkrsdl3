@@ -86,7 +86,13 @@ bool TVPInputQuery(const std::string& title, const std::string& prompt, std::str
             if (e.type == SDL_EVENT_QUIT)
             {
                 running = false;
+                continue;
             }
+            // The modal loop also polls events for the game and the tool window.
+            if (!running || SDL_GetWindowFromEvent(&e) != window)
+                continue;
+            if (e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
+                running = false;
             else if (e.type == SDL_EVENT_KEY_DOWN)
             {
                 switch (e.key.key)
