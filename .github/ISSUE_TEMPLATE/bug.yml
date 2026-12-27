@@ -22,7 +22,7 @@ body:
     id: version
     attributes:
       label: 版本或提交
-      description: 从源码构建时，请在构建仓库分别运行 git rev-parse HEAD 和 git -C cpp rev-parse HEAD。无法获取时说明程序来源。
+      description: 从源码构建时，请在仓库根目录运行 git rev-parse HEAD。无法获取时说明程序来源。
     validations:
       required: true
   - type: input
