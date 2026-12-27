@@ -15,3 +15,42 @@ add_executable(theora_headers theora_headers.cpp)
 target_compile_features(theora_headers PRIVATE cxx_std_17)
 target_include_directories(theora_headers PRIVATE "${movie_dir}")
 add_test(NAME theora_headers COMMAND theora_headers)
+
+add_executable(compositor_sprites compositor_sprites.cpp ../core/render/TVPCompositor.cpp)
+target_compile_features(compositor_sprites PRIVATE cxx_std_17)
+target_include_directories(compositor_sprites PRIVATE ../core/render ../environ)
+if(MSVC)
+    target_compile_options(compositor_sprites PRIVATE /utf-8)
+endif()
+add_test(NAME compositor_sprites COMMAND compositor_sprites)
+
+add_executable(layer_snapshot layer_snapshot.cpp)
+target_compile_features(layer_snapshot PRIVATE cxx_std_17)
+target_include_directories(layer_snapshot PRIVATE ../environ)
+add_test(NAME layer_snapshot COMMAND layer_snapshot)
+
+option(TEST_DEVTOOLS_WINDOW "Exercise the desktop window using SDL3's dummy driver" OFF)
+if(TEST_DEVTOOLS_WINDOW)
+    find_package(Threads REQUIRED)
+    add_executable(console_log console_log.cpp)
+    target_compile_features(console_log PRIVATE cxx_std_17)
+    target_include_directories(console_log PRIVATE ../environ)
+    target_link_libraries(console_log PRIVATE Threads::Threads)
+    add_test(NAME console_log COMMAND console_log)
+
+    find_package(SDL3 CONFIG REQUIRED)
+    find_package(imgui CONFIG REQUIRED)
+    add_executable(devtools_window devtools_window.cpp ../environ/sdl3/DevToolsWindow.cpp
+                   ../environ/sdl3/LayerPanel.cpp)
+    target_compile_features(devtools_window PRIVATE cxx_std_17)
+    target_include_directories(devtools_window PRIVATE ../environ/sdl3)
+    target_link_libraries(devtools_window PRIVATE SDL3::SDL3 imgui::imgui)
+    if(WIN32 AND TARGET SDL3::SDL3-shared)
+        add_custom_command(TARGET devtools_window POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "$<TARGET_FILE:SDL3::SDL3-shared>" "$<TARGET_FILE_DIR:devtools_window>"
+            VERBATIM)
+    endif()
+    add_test(NAME devtools_window COMMAND devtools_window dummy)
+    set_tests_properties(devtools_window PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy")
+endif()

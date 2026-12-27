@@ -249,6 +249,10 @@ public:
 //---------------------------------------------------------------------------
 class tTVPLayerManager : public iTVPLayerManager, public tTVPDrawable
 {
+#ifdef _KRKRSDL3_INSPECTION
+    friend class TVPLayerInspection;
+    tjs_uint64 InspectionId = 0;
+#endif
     tjs_int RefCount; //!< reference count
     class iTVPLayerTreeOwner* LayerTreeOwner;
 

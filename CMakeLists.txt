@@ -96,6 +96,18 @@ endif()
 # 离屏自动化测试宿主（AutoTest / -offscreen / -silent / -frames / -dump / -at_harness）
 # 关掉后所有入口在头文件里内联成空实现，主循环与送显路径不留任何调用开销
 option(ENABLE_AUTOTEST "Build the offscreen AutoTest host (tests/autotest.md)" ON)
+option(ENABLE_INSPECTION "Build read-only engine snapshots without requiring a UI" OFF)
+option(ENABLE_DEVTOOLS "Build the optional SDL3 desktop inspector" OFF)
+if(ENABLE_DEVTOOLS)
+    if(ONLYCONSOLE OR NOT (WINDOWS OR LINUX))
+        message(FATAL_ERROR "ENABLE_DEVTOOLS requires the Windows or Linux SDL3 host")
+    endif()
+    list(APPEND VCPKG_MANIFEST_FEATURES devtools)
+    set(ENABLE_INSPECTION ON)
+endif()
+if(ENABLE_INSPECTION AND ONLYCONSOLE)
+    message(FATAL_ERROR "ENABLE_INSPECTION requires the graphical runtime")
+endif()
 # 视频解码后端: ON=FFmpeg, OFF=系统API(MediaFoundation/MediaCodec)
 # 感觉没必要禁用，OFF的实现基本没用༼ ༎ຶ ෴ ༎ຶ༽
 option(USE_FFMPEG "Use FFmpeg for video/audio decoding" ON)

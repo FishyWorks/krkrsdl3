@@ -160,6 +160,10 @@ class tTJSNI_BaseLayer : public tTJSNativeInstance,
                          public tTVPCompactEventCallbackIntf
 {
     friend class tTVPLayerManager;
+#ifdef _KRKRSDL3_INSPECTION
+    friend class TVPLayerInspection;
+    tjs_uint64 InspectionId = 0;
+#endif
     friend iTJSDispatch2* TVPGetObjectFrom_NI_BaseLayer(tTJSNI_BaseLayer* layer);
 
 protected:
