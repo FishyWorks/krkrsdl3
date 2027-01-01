@@ -19,6 +19,11 @@ TESTS = Path(__file__).resolve().parent
 
 
 def resources(game):
+    # One uncompressed TLG5 pixel, independent of the engine's encoder.
+    # Channels store B-G, G, R-G, A for RGBA 22 44 66 80.
+    planes = b"".join(struct.pack("<BIB", 1, 1, value) for value in (0x22, 0x44, 0xde, 0x80))
+    (game / "reference.tlg").write_bytes(
+        b"TLG5.0\0raw\x1a" + struct.pack("<BIIII", 4, 1, 1, 4, len(planes)) + planes)
     # Use real storage, including a cross-file call and a return to the caller.
     for name, text in {
         "intro.ks": "*start\n[talk who=桜]你好[p]\n[call storage=scene.ks target=*visit]\n[back]\n",
@@ -132,6 +137,13 @@ def run(exe, game, dest, scenario, *extra, save=None, renderer="software", secon
     if scenario == "movie-exit" and not audio_pulses(dest):
         raise RuntimeError(f"no audio pulse before exit in {dest}")
     if scenario == "storage":
+        for mode in ("tlg5", "tlg6", "tlg524", "tlg624"):
+            data = (dest / f"{mode}.tlg").read_bytes()
+            if data.startswith(b"TLG0.0\0sds\x1a"):
+                data = data[15:]  # Skip the wrapper and its raw stream length.
+            channels = 3 if mode.endswith("24") else 4
+            if not data.startswith(mode[:4].upper().encode() + b".0\0raw\x1a" + bytes([channels])):
+                raise RuntimeError(f"unexpected {mode} signature in {dest}")
         for name, header in (("test.pbd", b"KBAD100\0"), ("legacy.pbd", b"TJS/ns0\0")):
             if not (dest / name).read_bytes().startswith(header):
                 raise RuntimeError(f"unexpected binary dictionary signature in {dest / name}")

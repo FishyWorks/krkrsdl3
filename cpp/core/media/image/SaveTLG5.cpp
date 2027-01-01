@@ -10,11 +10,8 @@
 #include "SaveTLG.h"
 
 //---------------------------------------------------------------------------
-SlideCompressor::SlideCompressor()
+SlideCompressor::SlideCompressor() : Text{}, S(0)
 {
-    S = 0;
-    for (int i = 0; i < SLIDE_N + SLIDE_M; i++)
-        Text[i] = 0;
     for (int i = 0; i < 256 * 256; i++)
         Map[i] = -1;
     for (int i = 0; i < SLIDE_N; i++)
@@ -60,7 +57,7 @@ int SlideCompressor::GetMatch(const unsigned char* cur, int curlen, int& pos, in
                 if (place_org <= s && s < lim)
                     lim = s;
             }
-            while (Text[place] == *(c++) && place < lim)
+            while (place < lim && Text[place] == *(c++))
                 place++;
             int matchlen = place - place_org;
             if (matchlen > maxlen)
@@ -340,25 +337,25 @@ static void Compress(const iTVPBaseBitmap* bmp, tTJSBinaryStream* out, bool is24
                         val[c] = cl - prevcl[c];
                         prevcl[c] = cl;
                     }
-                    // composite colors
+                    // The bitmap is RGBA, while TLG stores B-G, G, R-G, A.
                     switch (colors)
                     {
                         case 1:
                             cmpinbuf[0][inp] = val[0];
                             break;
                         case 3:
-                            cmpinbuf[0][inp] = val[0] - val[1];
+                            cmpinbuf[0][inp] = val[2] - val[1];
                             cmpinbuf[1][inp] = val[1];
-                            cmpinbuf[2][inp] = val[2] - val[1];
+                            cmpinbuf[2][inp] = val[0] - val[1];
                             // skip alpha
                             current++;
                             if (upper)
                                 upper++;
                             break;
                         case 4:
-                            cmpinbuf[0][inp] = val[0] - val[1];
+                            cmpinbuf[0][inp] = val[2] - val[1];
                             cmpinbuf[1][inp] = val[1];
-                            cmpinbuf[2][inp] = val[2] - val[1];
+                            cmpinbuf[2][inp] = val[0] - val[1];
                             cmpinbuf[3][inp] = val[3];
                             break;
                     }

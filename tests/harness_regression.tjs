@@ -322,6 +322,29 @@ function storageCase() {
     check(psb.load("mini.psb") && psb.root === 42, "PSB v4");
     var wrapped = new PSBFile();
     check(wrapped.load("lzfs://./mini.lz4") && wrapped.root === 42, "LZ4 PSB v4");
+
+    // Cross the 4096-byte slide dictionary and its 273-byte longest match.
+    var image = new Layer(win, layer), copy = new Layer(win, layer);
+    copy.loadImages("reference.tlg");
+    check(copy.getMainPixel(0, 0) == 0x664422 && copy.getMaskPixel(0, 0) == 128, "TLG5 reference");
+    image.setImageSize(4643, 2);
+    image.fillRect(0, 0, 4643, 2, 0xff224466);
+    image.fillRect(4095, 0, 274, 1, 0xff224488);
+    image.fillRect(4369, 0, 274, 1, 0xff2244aa);
+    image.fillRect(4642, 1, 1, 1, 0x80010203);
+    var modes = ["tlg5", "tlg6", "tlg524", "tlg624"];
+    for (var m = 0; m < modes.count; m++) {
+        var format = modes[m], file = out + "/" + format + ".tlg";
+        image.saveLayerImage(file, format);
+        copy.loadImages(file);
+        check(copy.imageWidth == 4643 && copy.imageHeight == 2, format + " size");
+        for (var y = 0; y < 2; y++)
+            for (var x = 0; x < 4643; x++)
+                if (copy.getMainPixel(x, y) != image.getMainPixel(x, y) ||
+                    copy.getMaskPixel(x, y) != (m < 2 ? image.getMaskPixel(x, y) : 255))
+                    throw format + " mismatch at " + x + "," + y;
+        record("PASS " + format + " RGB and alpha");
+    }
 }
 
 function saveCase() {
