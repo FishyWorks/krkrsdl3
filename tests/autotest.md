@@ -42,7 +42,15 @@ python -B tests/kag3.py --exe out/full/Release/krkrsdl3.exe --data out/kag3-1f3a
 | `save` | 点击翻页，跨文件调用后返回，检查宏、台词、两个链接和分数 7，保存后点击「海へ」到达「海の駅」，分数 17 |
 | `load` | 从分数 −1 的入口读档，恢复同一选择页，点击「山へ」到达「山の駅」，分数 27 |
 
-每个进程的 `state.txt` 记录插件、标签、帧摘要和断言。检查退出码和完成标记后，比较读档前后的选择页 PNG、槽位内容摘要和修改时间。不同剧情画面须可区分。失败时查对应的 `runner.log` 和 `console.log`。固定字体下的字形、存档菜单操作和其他引擎的存档互读需要另外验证。
+每个进程的 `state.txt` 记录插件、标签、帧摘要和断言。检查退出码和完成标记后，比较读档前后的选择页 PNG、槽位内容摘要和修改时间。不同剧情画面须可区分。失败时查对应的 `runner.log` 和 `console.log`。固定字体下的字形和存档菜单操作仍需单独验证。跨引擎互读见下节。
+
+#### Windows 互读对照（可选）
+
+将 [吉里吉里 Z 1.4.0r2](https://github.com/krkrz/krkrz/releases/tag/1.4.0r2) 的 `krkrz_20171225r2.7z` 解压到 `out/`，在上述命令末尾追加 `--krkrz out/krkrz_20171225`。脚本核对并单独复制 `tvpwin64.exe`、`plugin64/menu.dll` 和 `plugin64/KAGParser.dll`。不传该选项时仍只跑 SDL3。
+
+启用对照后共启动 8 个进程。两端各跑模板问候、保存和自读，再分别读对方的存档。每次互读只把 `data0.kdt` 复制到空目录，检查读取前后文件摘要和修改时间。查看 `krkrz/from-sdl/state.txt` 和 `from-krkrz/load/state.txt` 核对两个方向。读档后都应回到分数 7 的选择页，走山线得到 27 分。
+
+Z 侧在模板副本加入 `AfterInit.tjs`，通过 KAG 的 `onPrimaryClick` 和 `processLink` 推进同一剧本。两端核对停点、台词、变量、分支与结局。SDL3 侧额外比较读取两种来源存档时的选择页和结局截图。Z 侧的真实输入和画面差异需单独验证。
 
 ### 插件与可见窗口
 

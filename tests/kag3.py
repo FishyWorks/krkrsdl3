@@ -37,15 +37,109 @@ def run(exe, game, dest, saves):
     ]
     with (dest / "runner.log").open("wb") as log:
         result = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT)
+    verify(dest, case, result.returncode)
+
+
+def verify(dest, case, code):
     state = dest / "state.txt"
     report = read_text(state) if state.is_file() else ""
-    print(report, end="", flush=True)
-    if result.returncode or not report.rstrip().endswith(f"\nDONE {case}"):
-        raise RuntimeError(f"{case} failed (exit={result.returncode}), see {dest / 'runner.log'}")
+    print(report.rstrip(), flush=True)
+    if code or not report.rstrip().endswith(f"\nDONE {case}"):
+        raise RuntimeError(f"{case} failed (exit={code}), see reports in {dest}")
 
 
 def snapshot(slot):
     return slot.stat().st_mtime_ns, hashlib.sha256(slot.read_bytes()).hexdigest()
+
+
+# Official 1.4.0r2 portable release. Stage only these three files to avoid
+# unrelated patches, plugins and configuration next to the supplied executable.
+KRKRZ = {
+    "tvpwin64.exe": "7def704da321326a2a072a3180f88d3eb7313ac1668279c5e847c730496afcd3",
+    "plugin64/KAGParser.dll": "291d9d9832caef79a7d8153320543e2bf788f7f201718378f3088875c535ddd5",
+    "plugin64/menu.dll": "a41b479e05e651512056a2fe43eb2d375b49ebed4847de77c41f19e9499f40e6",
+}
+
+
+def stage_krkrz(source, dest):
+    for name, expected in KRKRZ.items():
+        path = source / name
+        content = path.read_bytes() if path.is_file() else b""
+        if hashlib.sha256(content).hexdigest() != expected:
+            raise ValueError(f"expected krkrz 1.4.0r2 file: {path}")
+        target = dest / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
+    return dest / "tvpwin64.exe"
+
+
+def trace(dest):
+    steps = [line for line in read_text(dest / "state.txt").splitlines()
+             if line.startswith(("first.ks ", "route="))]
+    if not steps:
+        raise RuntimeError(f"empty scenario trace in {dest}")
+    return steps
+
+
+def run_krkrz(exe, game, dest, case, baseline):
+    dest.mkdir(exist_ok=True)
+    cmd = [str(exe), str(game), f"-datapath={dest}", f"-kag-case={case}",
+           "-logoutput=yes", "-logerror=yes", "-debugwin=no"]
+    startup = subprocess.STARTUPINFO()
+    startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    startup.wShowWindow = subprocess.SW_HIDE
+    print(f"Kirikiri Z {dest}", flush=True)
+    # Z writes a legacy code page. Keep it separate from UTF-8 paths and status.
+    with (dest / "runner.log").open("w", encoding="utf-8") as log, (dest / "console.log").open("wb") as console:
+        print(subprocess.list2cmdline(cmd), file=log, flush=True)
+        result = subprocess.run(cmd, cwd=exe.parent, startupinfo=startup, timeout=20,
+                                stdout=console, stderr=subprocess.STDOUT)
+        print(f"exit={result.returncode}", file=log)
+    verify(dest, case, result.returncode)
+    if trace(dest) != trace(baseline / case):
+        raise RuntimeError(f"scenario trace differs from SDL3 in {dest}")
+
+
+def copy_slot(source, dest):
+    # Transfer only the bookmark, never system variables or the previous report.
+    dest.mkdir()
+    slot = dest / "data0.kdt"
+    shutil.copyfile(source, slot)
+    if source.read_bytes() != slot.read_bytes():
+        raise RuntimeError(f"bookmark copy differs in {dest}")
+    return slot
+
+
+def compare_krkrz(root, exe, zexe, data):
+    ref = root / "krkrz"
+    game = ref / "game"
+    shutil.copytree(data, game)
+    shutil.copyfile(TESTS / "harness_krkrz.tjs", game / "AfterInit.tjs")
+    run_krkrz(zexe, game, ref / "template", "template", root)
+    for name in ("first.ks", "station.ks"):
+        shutil.copyfile(root / "game/scenario" / name, game / "scenario" / name)
+    run_krkrz(zexe, game, ref / "save", "save", root)
+    zslot = ref / "save/data0.kdt"
+    sdl_slot = root / "saves/data0.kdt"
+    for source, name in ((zslot, "load"), (sdl_slot, "from-sdl")):
+        slot = copy_slot(source, ref / name)
+        before = snapshot(slot)
+        run_krkrz(zexe, game, ref / name, "load", root)
+        if snapshot(slot) != before:
+            raise RuntimeError(f"reference load modified {slot}")
+
+    dest = root / "from-krkrz"
+    slot = copy_slot(zslot, dest)
+    before = snapshot(slot)
+    run(exe, root / "game", dest / "load", dest)
+    if snapshot(slot) != before:
+        raise RuntimeError(f"SDL3 load modified {slot}")
+    if trace(dest / "load") != trace(root / "load"):
+        raise RuntimeError("SDL3 scenario trace changed with Kirikiri Z bookmark")
+    for shot in ("choice.png", "ending.png"):
+        if (dest / "load" / shot).read_bytes() != (root / "load" / shot).read_bytes():
+            raise RuntimeError(f"SDL3 {shot} changed with Kirikiri Z bookmark")
+    print(f"PASS Kirikiri Z and both bookmark directions, Z slot 0 SHA256 {before[1]}")
 
 
 def main():
@@ -55,7 +149,10 @@ def main():
     parser.add_argument("--exe", type=Path, required=True)
     parser.add_argument("--data", type=Path, required=True, help=f"unmodified krkrz/kag3@{REVISION} data/")
     parser.add_argument("--out", type=Path, default=TESTS.parent / "out")
+    parser.add_argument("--krkrz", type=Path, help="also test both bookmark directions with the Windows 1.4.0r2 folder")
     args = parser.parse_args()
+    if args.krkrz and sys.platform != "win32":
+        parser.error("--krkrz requires Windows")
     root = args.out.resolve() / f"kag3-{uuid4().hex}"
     if args.data.resolve() in root.parents:
         parser.error("--out must be outside the template data directory")
@@ -63,6 +160,11 @@ def main():
         parser.error(f"expected unmodified data/ from krkrz/kag3@{REVISION}")
     root.mkdir(parents=True)
     print(root, flush=True)
+    if args.krkrz:
+        try:
+            zexe = stage_krkrz(args.krkrz, root / "krkrz/runtime")
+        except ValueError as exc:
+            parser.error(str(exc))
     game = root / "game"
     shutil.copytree(args.data, game)
     run(args.exe, game, root / "template", root / "template-saves")
@@ -87,6 +189,8 @@ def main():
             raise RuntimeError(f"empty or repeated frame at {shot}")
         frames.add(image)
     print(f"PASS KAG3 template and bookmark round trip, slot 0 SHA256 {before[1]}")
+    if args.krkrz:
+        compare_krkrz(root, args.exe, zexe, args.data)
 
 
 if __name__ == "__main__":

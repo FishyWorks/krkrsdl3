@@ -1,0 +1,78 @@
+// Runs as AfterInit.tjs on the stock Kirikiri Z template, before kag.process().
+var zCase = System.getArgument("-kag-case");
+var zReport = [];
+var zStep = "start";
+function record(text) {
+    global.zReport.add(text);
+    global.zReport.save(System.dataPath + "state.txt");
+}
+function check(ok, name) {
+    if (!ok) throw name;
+    record("PASS " + name);
+}
+function finish(text) {
+    global.zTimer.enabled = false;
+    record(text);
+    System.exit();
+}
+function advance() {
+    var c = kag.conductor;
+    if (c.status == c.mRun) return;
+    if (global.zCase == "template" && c.lastTagName == "wait") return;
+    var label = kag.currentLabel;
+    var tag = c.lastTagName;
+    var h = kag.historyLayer;
+    record(c.curStorage + " " + label + " tag=" + tag + " status=" + c.status);
+    if (c.curStorage != "first.ks") throw "unexpected storage";
+    var loading = global.zCase == "load";
+    if (global.zStep == "start") {
+        var modules = Plugins.getList();
+        check(System.versionString == "1.4.0.8" && kagVersion == "3.32 stable rev. 2" &&
+              modules.find("KAGParser.dll") >= 0 && modules.find("menu.dll") >= 0, "reference runtime");
+        if (label != "*start") throw "expected start";
+        if (global.zCase == "template") {
+            check(c.status == c.mStop && tag == "ch" && h.currentLine === "こんにちは。", "greeting");
+            finish("DONE template");
+            return;
+        }
+        global.zStep = "choice";
+        if (loading) {
+            check(c.status == c.mStop && tag == "s" && f.score === -1 && f.depth === void, "fresh process");
+            check(kag.loadBookMark(0), "load slot 0");
+        } else if (global.zCase == "save") {
+            check(c.status == c.mWait && tag == "p" && kag.clickWaiting &&
+                  h.getLine(0) === "出発。", "opening text and page wait");
+            kag.onPrimaryClick();
+        } else throw "unexpected KAG3 case";
+        return;
+    }
+    if (c.status != c.mStop || tag != "s") throw "expected stop";
+    if (global.zStep == "choice") {
+        check(label == "*choose" && kag.currentPageName == "分岐" && f.score === 7 &&
+              f.depth === 1 && c.callStackDepth == 0 && f.route === void, "choice flags and stack");
+        var start = loading ? 2 : 1;
+        check(h.dataLines == start + 4 && h.getLine(start) === "桜：去哪儿？" &&
+              h.getLine(start + 1) === "海へ" && h.getLine(start + 2) === "山へ" &&
+              kag.current.numLinks == 2, "macro dialogue and links");
+        if (!loading) check(kag.saveBookMark(0), "save slot 0");
+        global.zStep = "ending";
+        kag.current.processLink(loading ? 1 : 0);
+        return;
+    }
+    record("route=" + f.route + " score=" + f.score);
+    check(label == "*finish" && h.currentLine === (loading ? "山の駅" : "海の駅") &&
+          f.route === (loading ? "hill" : "sea") && f.score === (loading ? 27 : 17), "ending");
+    finish("DONE " + global.zCase);
+}
+function tick() {
+    try {
+        advance();
+    } catch (e) {
+        finish("FAIL " + (typeof e == "String" || typeof e == "string" ? e : e.message));
+    }
+}
+kag.visible = false;
+record("engine=" + System.versionString + " KAG=" + kagVersion + " plugins=" + Plugins.getList().join(","));
+var zTimer = new Timer(tick, "");
+zTimer.interval = 50;
+zTimer.enabled = true;
