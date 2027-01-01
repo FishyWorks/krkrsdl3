@@ -87,7 +87,7 @@ python -B tests/kag3_suite.py --exe out/full/Release/krkrsdl3.exe --only wave wa
 
 SDL3 的 `sdl-layout/text.png`、`sdl-layers/button.png` 供复查。这组测试不判定跨引擎字形一致性、实体设备输出或真实作品兼容率。
 
-#### 旧测试存档
+#### 旧测试存档与公开工程
 
 使用同一份固定版本的 KAG3 模板。旧档用本机可信的 `kag3.py` 和 `kag3_suite.py` 成功运行目录，后者应包含 `saves`。将示例路径换成实际输出。不要传入未知来源的游戏存档。
 
@@ -96,6 +96,16 @@ python -B tests/kag3_migrate.py --exe out/full/Release/krkrsdl3.exe --data out/k
 ```
 
 脚本在新目录读取五种槽位副本，比较默认路线与旧记录，按扩展场景的断言核对其余四档，检查读取前后的文件摘要和修改时间。此项只验证这些剧本的旧档。
+
+公开工程分别取 [krkrz/kag3_ham 的 ZIP](https://github.com/krkrz/kag3_ham/archive/78906d60b61ca9dd5793920b134e22f8c15917b5.zip) 和 [Kirikiri SDL2 Demo 的 ZIP](https://github.com/krkrsdl2/krkrsdl2-kag3-demo/archive/56b5ec7aacf09bb8e0095192dfb423d1dfd93046.zip)。解压后保留原始目录和换行。以下命令校验输入摘要后使用独立副本，Windows 可分别追加 `--krkrz out/krkrz_20171225` 对照。
+
+```sh
+python -B tests/kag3_ham.py --exe out/full/Release/krkrsdl3.exe --data out/kag3_ham-78906d60b61ca9dd5793920b134e22f8c15917b5/data
+python -B tests/kag3_demo.py --exe out/full/Release/krkrsdl3.exe --data out/kag3-1f3ab309106d210e3169bbbe0fb4e066ae463b42/data --demo out/krkrsdl2-kag3-demo-56b5ec7aacf09bb8e0095192dfb423d1dfd93046/data-demo
+```
+
+- Ham 运行原菜单和问候，在副本的 `1.ks` 末尾追加检查点。通过 Ham 的快捷存读接口写入 500 号 BMP，随系统文件复制给新进程。标题从四项变为五项，系统变量从 79 改为 93，读档后保留 93，历史恢复且剧情分数从 41 前进到 42。单引擎写读共两次，加入 Z 后两次写入与四次读取共六次。
+- Demo 把原样 `data-demo` 覆盖到上述 Z 版 KAG3 模板副本，替换上游构建使用的 SDL2 模板。选择英文 KAG 介绍，使用跳读，先提交错误答案再输入正确乘积。核对 17 个雪花对象和计时器的启用与释放，最后从内部链接返回六项菜单。每个进程限时 90 秒，其他场景仍为 20 秒。只测这条路线，未触发外部网址。
 
 #### 多通道暂停与恢复
 

@@ -25,7 +25,7 @@ def data_hash(folder):
     return digest.hexdigest()
 
 
-def run(exe, game, dest, saves, *, case=None, harness="harness_kag3.tjs", disk_audio=False):
+def run(exe, game, dest, saves, *, case=None, harness="harness_kag3.tjs", disk_audio=False, timeout=20):
     case = case or dest.name
     dest.mkdir(exist_ok=dest == saves)
     saves.mkdir(exist_ok=True)
@@ -35,7 +35,7 @@ def run(exe, game, dest, saves, *, case=None, harness="harness_kag3.tjs", disk_a
         sys.executable, "-B", str(TESTS / "run.py"), "--exe", str(exe),
         "--game", str(game), "--harness", str(TESTS / harness),
         "--window", "640x480", "--dummy", "--dump-last", "--out", str(dest),
-        "--frames", "200000", "--timeout", "20", "--arg", f"kag-case={case}",
+        "--frames", "200000", "--timeout", str(timeout), "--arg", f"kag-case={case}",
         "--arg", f"save-dir={saves.as_posix()}",
     ]
     env = os.environ.copy()
@@ -88,7 +88,7 @@ def trace(dest):
     return steps
 
 
-def run_krkrz(exe, game, dest, case, baseline=None):
+def run_krkrz(exe, game, dest, case, baseline=None, *, timeout=20):
     dest.mkdir(exist_ok=True)
     if (dest / "state.txt").exists():
         raise RuntimeError(f"stale state in {dest}")
@@ -101,7 +101,7 @@ def run_krkrz(exe, game, dest, case, baseline=None):
     # Z writes a legacy code page. Keep it separate from UTF-8 paths and status.
     with (dest / "runner.log").open("w", encoding="utf-8") as log, (dest / "console.log").open("wb") as console:
         print(subprocess.list2cmdline(cmd), file=log, flush=True)
-        result = subprocess.run(cmd, cwd=exe.parent, startupinfo=startup, timeout=20,
+        result = subprocess.run(cmd, cwd=exe.parent, startupinfo=startup, timeout=timeout,
                                 stdout=console, stderr=subprocess.STDOUT)
         print(f"exit={result.returncode}", file=log)
     verify(dest, case, result.returncode)
