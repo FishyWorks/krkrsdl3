@@ -1,0 +1,292 @@
+// Z loads this via AfterInit.tjs. SDL runs the same checks from its test host.
+var suiteCase = System.getArgument("-kag-case");
+var suiteLog = [];
+var step = 0;
+var done = false;
+var deadline = System.getTickCount() + 8000;
+function record(text) {
+    global.suiteLog.add(text);
+    global.suiteLog.save(System.dataPath + "state.txt");
+}
+function check(ok, name) {
+    if (!ok) throw name;
+    record("PASS " + name);
+}
+function slotMode(slot) {
+    kag.saveThumbnail = slot >= 2;
+    kag.thumbnailDepth = slot == 3 ? 24 : 8;
+    kag.saveDataMode = slot == 0 ? "c" : slot == 1 ? "z" : "";
+}
+// Resume inside the called script, then return through the saved call stack.
+function bookmark() {
+    var c = kag.conductor;
+    if (c.status != c.mStop) return;
+    if (c.lastTagName != "s") throw "unexpected bookmark stop";
+    var writing = global.suiteCase == "write";
+    if (global.step == 0 && !writing) {
+        check(c.curStorage == "first.ks" && f.token === -1 && f.depth === void, "clean entry");
+        var slot = +global.suiteCase.substring(4);
+        slotMode(slot);
+        global.step = 1;
+        check(kag.loadBookMark(slot), "load " + slot);
+        return;
+    }
+    if (global.step < 2) {
+        check(c.curStorage == "chapter.ks" && kag.currentLabel == "*resume" &&
+              kag.currentPageName == "渡し場" && c.callStackDepth == 1 &&
+              f.token === 41 && f.depth === 1, "callee page and flags");
+        var h = kag.historyLayer;
+        check(h.getLine(h.dataLines - 2) === "港", "restored macro text");
+        if (writing) {
+            for (var i = 0; i < 4; i++) {
+                slotMode(i);
+                check(kag.saveBookMark(i), "save " + i);
+            }
+        }
+        global.step = 2;
+        kag.processGo();
+        return;
+    }
+    check(c.curStorage == "first.ks" && kag.currentLabel == "*returned" &&
+          c.callStackDepth == 0 && f.token === 42, "return to caller");
+    global.done = true;
+}
+function semantics() {
+    check(f.trace === "青 空A既定B" && kag.historyLayer.currentLine === f.trace,
+          "nested macro scope and default " + f.trace);
+    check(f.n === 22, "nested conditions " + f.n);
+    var parser = new KAGParser();
+    parser.loadScenario("bad.ks");
+    var rejected = false;
+    try {
+        for (var i = 0; i < 8; i++) if (parser.getNextTag() === void) break;
+    } catch (e) {
+        rejected = true;
+    }
+    check(rejected && parser.curLine == 2 && parser.curLineStr == '[bad arg="unclosed',
+          "malformed tag on third line");
+}
+function complexCase(c) {
+    check(kag.currentLabel == "*done" && c.callStackDepth == 0, "nested returns");
+    check(f.caught == "ledger rejected", "script exception caught");
+    record("ledger " + f.trace + " " + f.points);
+    check(f.trace === "入1青 空2青 空2出1戻0" && f.points === 23,
+          "dynamic tag, macro arguments and call depths");
+    check(kag.tagHandlers.ledger === void, "tag removed");
+}
+function wipe(c) {
+    if (c.status == c.mWait && c.lastTagName == "wt" && kag.transCount > 0) {
+        var scroll = tf.white !== void;
+        if (global.step != (scroll ? 1 : 0)) return;
+        if (System.getTickCount() - tf.started < (scroll ? 220 : 300)) return;
+@if (!kirikiriz)
+        var path = System.getArgument("-at_out") + (scroll ? "/scroll.png" : "/wipe.png");
+        check(AutoTest.capture(path), "transition frame");
+        var frame = new Layer(kag, kag.fore.base);
+        frame.visible = false;
+        frame.loadImages(path);
+        // Above the message frame the background is unmodified. Inside it,
+        // the stock black panel composites over both halves at opacity 128.
+        var x = scroll ? 560 : 80;
+        var y = 640 - x;
+        record("frame " + frame.getMainPixel(x, 8) + "/" + frame.getMainPixel(y, 8));
+        check(frame.getMainPixel(x, 8) == 0xc0c0c0 && frame.getMainPixel(y, 8) == 0x202020,
+              "transition direction");
+        check(frame.getMainPixel(x, 60) == 0x606060 && frame.getMainPixel(y, 60) == 0x101010,
+              "translucent message frame");
+        invalidate frame;
+@endif
+        global.step++;
+        return;
+    }
+    if (c.status != c.mStop) return;
+    check(global.step == 2 && c.lastTagName == "s" && kag.transCount == 0 &&
+          tf.white == 0xc0c0c0 && kag.fore.base.getMainPixel(8, 8) == 0x202020,
+          "rule wipe followed by scroll");
+    global.done = true;
+}
+function blend() {
+    // Keep the source grayscale so RGB storage order cannot affect the probe.
+    var base = kag.fore.base;
+    var panel = new Layer(kag, base);
+    panel.setSize(640, 480);
+    panel.setImageSize(640, 480);
+    panel.type = ltAddAlpha;
+    panel.visible = true;
+    var thumb = new Layer(kag, base);
+    thumb.setImageSize(133, 99);
+    thumb.face = dfAlpha;
+    var alphas = [0, 1, 2, 64, 127, 128, 129, 192, 254, 255];
+    for (var row = 0; row < 2; row++) {
+        var dest = row == 0 ? 255 : 192;
+        var src = row == 0 ? 0 : 26;
+        base.fillRect(0, 0, 640, 480, 0xff000000 + dest * 0x010101);
+        for (var i = 0; i < alphas.count; i++) {
+            var alpha = alphas[i];
+            panel.fillRect(0, 0, 640, 480, (alpha << 24) + src * 0x010101);
+            kag.lockSnapshot();
+            {
+                var snapshot = kag.snapshotLayer;
+                thumb.stretchCopy(0, 0, 133, 99, snapshot, 0, 0, 640, 480, stLinear);
+                var expected = (src + dest - ((dest * alpha) >> 8)) * 0x010101;
+                var actual = snapshot.getMainPixel(100, 280);
+                if (actual != expected || thumb.getMainPixel(20, 58) != expected)
+                    throw "alpha=" + alpha + " snapshot=" + actual + " expected=" + expected;
+            }
+            kag.unlockSnapshot();
+        }
+    }
+    check(panel.type == ltAddAlpha, "20 additive alpha snapshots and thumbnails");
+    panel.fillRect(0, 0, 640, 480, 0xffffffff);
+    kag.lockSnapshot();
+    check(kag.snapshotLayer.getMainPixel(100, 280) == 0xffffff, "saturated additive blend");
+    kag.unlockSnapshot();
+    // Reduce a single row or column from a nonzero source origin.
+    base.fillRect(10, 10, 5, 5, 0xff000000);
+    base.fillRect(12, 12, 1, 1, 0xffffffff);
+    thumb.stretchCopy(2, 2, 1, 1, base, 10, 12, 5, 1, stLinear);
+    thumb.stretchCopy(3, 2, 1, 1, base, 12, 10, 1, 5, stLinear);
+    check(thumb.getMainPixel(2, 2) == 0x333333 && thumb.getMainPixel(3, 2) == 0x333333,
+          "single-axis linear reduction");
+    invalidate thumb;
+    invalidate panel;
+}
+function layout() {
+    var h = kag.historyLayer;
+    record("style " + tf.italic + " " + tf.custom + " " + tf.reset + " " + tf.wasItalic + " default " + kag.current.defaultFontSize);
+    check(tf.italic && tf.custom == 26 && tf.reset == 24 && !tf.wasItalic, "font style and reset");
+    var m = kag.current;
+    record("layout " + m.lineLayerOriginX + "," + m.lineLayerOriginY + " base=" + m.lineLayerBase +
+           " font=" + m.lineLayer.font.face + " width=" + m.lineLayer.font.getTextWidth("月と星。"));
+    check(m.lineLayerOriginX == 8 && m.lineLayerOriginY == 84 && m.lineLayerBase == 44 &&
+          m.lineSpacing == 6 && m.lineSize == 32, "ruby and second line geometry");
+    check(tf.speed === 25 && tf.fast === 0 && tf.normal === 25, "delay and nowait");
+    check(kag.current.fontSize == 32 && tf.ruby === "うみ" && tf.after === "", "font and ruby");
+    check(h.getLine(0) === "海" && h.getLine(1) === "月と星。", "line break and history");
+@if (!kirikiriz)
+    AutoTest.pump(4);
+    check(AutoTest.capture(System.getArgument("-at_out") + "/text.png"), "text frame");
+@endif
+}
+function modes(c) {
+    if (global.step == 0 && c.status == c.mWait && c.lastTagName == "l") {
+        global.step = 1;
+        kag.enterAutoMode();
+    } else if (global.step == 1 && c.status == c.mWait && c.lastTagName == "l" && tf.passed) {
+        check(tf.auto && !kag.autoMode && kag.clickWaiting, "automatic page and cancel");
+        global.step = 2;
+        kag.skipToStop();
+    } else if (c.status == c.mStop) {
+        check(global.step == 2 && tf.skip == 3 && tf.finish == 3 && kag.skipMode == 0,
+              "skip line and page until stop");
+        global.done = true;
+    }
+}
+function layers(c) {
+    if (c.status == c.mWait && c.lastTagName == "wt") {
+        if (kag.transCount > 0) global.step = 1;
+        return;
+    }
+    if (c.status != c.mStop) return;
+    if (c.lastTagName != "s") throw "unexpected layer stop";
+    if (global.step == 2) {
+        check(kag.currentLabel == "*hit" && f.hits === 1, "button target once");
+        global.done = true;
+        return;
+    }
+    var pixel = kag.fore.base.getMainPixel(8, 8);
+    record("pixels " + tf.before + " " + pixel + " step=" + global.step);
+    check(global.step == 1 && kag.transCount == 0 && tf.before == 0x202020 && pixel == 0xc0c0c0,
+          "crossfade and wait");
+    var layer = kag.current;
+    check(layer.numLinks == 1 && layer.links[0].object.visible, "graphic button");
+    var button = layer.links[0].object;
+    global.step = 2;
+@if (kirikiriz)
+    layer.processLink(0);
+@endif
+@if (!kirikiriz)
+    AutoTest.pump(4);
+    check(AutoTest.capture(System.getArgument("-at_out") + "/button.png"), "button frame");
+    AutoTest.click(layer.left + button.left + (button.width >> 1),
+                   layer.top + button.top + (button.height >> 1));
+@endif
+}
+function audioCase() {
+    record("BGM start to wl completion ms=" + tf.elapsed);
+    record("channels " + tf.bgm + " " + tf.effect + " " + tf.voice);
+    check(tf.bgm == "play" && tf.effect == "play" && tf.voice == "play", "BGM and two SE buffers");
+    check(kag.bgm.currentBuffer.status != "play" && kag.se[0].status != "play" &&
+          kag.se[1].status != "play", "audio waits completed");
+}
+var firstPixel = -1;
+function videoCase(c) {
+    var v = kag.movies[0];
+    if (c.lastTagName == "wv" && v.lastStatus == "play" && v.layer1.imageWidth == 80) {
+        var sample = v.layer1.getMainPixel(25, 20);
+        if (global.firstPixel == -1) global.firstPixel = sample;
+        if (sample != global.firstPixel && v.position > 200) global.step = 1;
+    }
+    if (c.status != c.mStop) return;
+    record("video " + v.lastStatus + " pixel=" + global.firstPixel);
+    check(c.lastTagName == "s" && global.step == 1 && v.lastStatus == "stop", "video frames, wait and end");
+    global.done = true;
+}
+function dispatchCase() {
+    var c = kag.conductor;
+    var name = global.suiteCase;
+    if (name == "write" || name.substring(0, 4) == "read") return bookmark();
+    if (name == "modes") return modes(c);
+    if (name == "layers") return layers(c);
+    if (name == "video") return videoCase(c);
+    if (name == "wipe") return wipe(c);
+    if (c.status != c.mStop) return;
+    if (c.lastTagName != "s") throw "unexpected stop";
+    if (name == "semantics") semantics();
+    else if (name == "complex") complexCase(c);
+    else if (name == "blend") blend();
+    else if (name == "layout") layout();
+    else if (name == "audio") audioCase();
+    else if (name == "plugins") {
+        check(tf.files.find("first.ks") >= 0, "dirlist scenario");
+        check(tf.digest === "96f464977f5257813a8a4897772ddc181877c8d5c22307994a965d5ba5c99690", "util_generic UTF-16 digest");
+        check(tf.saved && tf.loaded[0] === "星" && tf.loaded[1] === 42, "PackinOne round trip");
+    } else throw "unknown suite case";
+    global.done = true;
+}
+function tick() {
+    try {
+        if (kagVersion != "3.32 stable rev. 2") throw "unexpected KAG version";
+        if (System.getTickCount() > global.deadline) throw "timeout";
+@if (kirikiriz)
+        if (System.versionString != "1.4.0.8" || global.suiteModules.find("KAGParser.dll") < 0 ||
+            global.suiteModules.find("menu.dll") < 0) throw "unexpected Z runtime";
+@endif
+        dispatchCase();
+        if (global.done) record("DONE " + global.suiteCase);
+    } catch (e) {
+        var c = kag.conductor;
+        record("FAIL " + (typeof e == "String" || typeof e == "string" ? e : e.message) +
+               " at " + c.curStorage + " " + kag.currentLabel + " " + c.lastTagName);
+        global.done = true;
+    }
+@if (kirikiriz)
+    if (global.done) System.exit();
+@endif
+}
+var suiteModules = Plugins.getList();
+record("engine=" + System.versionString + " KAG=" + kagVersion + " plugins=" + suiteModules.join(","));
+@if (kirikiriz)
+kag.visible = false;
+var suiteTimer = new Timer(tick, "");
+suiteTimer.interval = 25;
+suiteTimer.enabled = true;
+@endif
+@if (!kirikiriz)
+Plugins.link("autotest.dll");
+while (!done) {
+    AutoTest.pump(2);
+    tick();
+}
+AutoTest.quit();
+@endif

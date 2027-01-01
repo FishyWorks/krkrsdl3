@@ -1,0 +1,71 @@
+var logList = [];
+function trace(s) { global.logList.add(s); global.logList.save(System.dataPath + "state.txt"); }
+function requireTest(ok, message) { if (!ok) throw message; trace("PASS " + message); }
+Plugins.link("autotest.dll");
+var mode = System.getArgument("-kag-case");
+var prev = "";
+var pages = 0;
+var phase = 0;
+var limit = System.getTickCount()+45000;
+function choose(msg, n, target) {
+    requireTest(msg.links[n].target == target && msg.links[n].exp.indexOf("kag.se[0].play") >= 0, target);
+    msg.processLink(n);
+}
+try {
+    while (true) {
+        AutoTest.pump(2);
+        var c = kag.conductor;
+        var state = c.curStorage + " " + kag.currentLabel;
+        if (state != prev) { trace(state); prev = state; }
+        if (System.getTickCount() > limit) throw "timeout " + c.lastTagName;
+        if (c.status == c.mStop) {
+            trace("stop " + kag.current.numLinks + " " + pages);
+            if (c.curStorage == "title.ks") {
+                requireTest(kag.current.numLinks == 7 && f.seenLogo, "title after logo");
+                kag.userChSpeed=kag.chSpeed=kag.actualChSpeed=0;
+                if (phase == 0) {
+                    phase = 1;
+                    if (mode == "write") choose(kag.current,0,"*func_continue");
+                    else choose(kag.current,2,"*func_load");
+                } else {
+                    requireTest(phase == 2, "back from save");
+                    phase = 3;
+                    choose(kag.current,1,"*func_start");
+                }
+            } else if (c.curStorage == "save.ks" || c.curStorage == "load.ks") {
+                var msg = kag.fore.messages[1];
+                trace("menu links " + msg.numLinks + " " + saveLoadMenu.mode);
+                requireTest(phase == 1 && saveLoadMenu.numSlots == 8 && msg.numLinks == 19 &&
+                            saveLoadMenu.mode == (mode == "write" ? "save" : "load"), "menu initialized");
+                phase = 2;
+                if (mode == "write") {
+                    choose(msg,msg.numLinks-1,"*back");
+                } else {
+                    phase = 3;
+                    requireTest(kag.bookMarkDates[0] != "" && msg.links[10].exp.indexOf("onSlotClick(0, ") >= 0, "slot listed");
+                    saveLoadMenu.cleanup();
+                    requireTest(kag.restoreBookMark(0,false),"load chapter");
+                }
+            } else {
+                requireTest(kag.currentLabel == "*end_probe" && phase == 3 && pages == 16,"end");
+                break;
+            }
+        } else if (kag.clickWaiting) {
+            if (prev != "c1-1.ks *c1-1") throw "unexpected wait " + prev;
+            pages++;
+            if (pages == 1) {
+                requireTest(kag.fore.messages[2].numLinks == 10, "chapter toolbar");
+                if (mode == "write") {
+                    requireTest(kag.storeBookMark(0,false), "save chapter");
+                    kag.saveSystemVariables();
+                }
+            }
+            trace("page " + pages + " " + c.lastTagName);
+            kag.onPrimaryClick();
+        }
+    }
+    trace("DONE " + mode);
+} catch(e) {
+    trace("FAIL " + (typeof e == "String" || typeof e == "string" ? e : e.message));
+}
+AutoTest.quit();

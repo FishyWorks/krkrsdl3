@@ -329,12 +329,8 @@ static void AxisParamCalculateAxis(TParam& param,
         int maxrange = ((int)rangex * 2 + 2);
         std::vector<float> work(maxrange, 0.0f);
         float* weight = &work[0];
-        int length = (dstlength * maxrange + dstlength);
-#ifdef _DEBUG
+        const size_t length = static_cast<size_t>(dstlength) * maxrange;
         param.weight_.resize(length);
-#else
-        param.weight_.reserve(length);
-#endif
         typename TParam::weight_t* output = &param.weight_[0];
         for (int x = 0; x < dstlength; x++)
         {
@@ -373,12 +369,8 @@ static void AxisParamCalculateAxis(TParam& param,
         int maxrange = ((int)rangex * 2 + 2);
         std::vector<float> work(maxrange, 0.0f);
         float* weight = &work[0];
-        int length = (srclength * maxrange + srclength);
-#ifdef _DEBUG
+        const size_t length = static_cast<size_t>(dstlength) * maxrange;
         param.weight_.resize(length);
-#else
-        param.weight_.reserve(length);
-#endif
         typename TParam::weight_t* output = &param.weight_[0];
         const float delta = (float)dstlength / (float)srclength; // 転送先座標での位置増分
         for (int x = 0; x < dstlength; x++)
@@ -436,8 +428,12 @@ class Resampler
 {
     AxisParam<> paramx_;
     AxisParam<> paramy_;
+    float rounding_ = 0.0f;
 
 public:
+    // Strict linear filtering rounds at each separable pass, as in Kirikiri Z.
+    explicit Resampler(bool round = false) : rounding_(round ? 0.5f : 0.0f) {}
+
     /** マルチスレッド化用 */
     struct ThreadParameter
     {
@@ -474,7 +470,7 @@ public:
         for (int x = 0; x < srcwidth; x++)
         {
             weighty = wstarty;
-            float color_element[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+            float color_element[4] = {rounding_, rounding_, rounding_, rounding_};
             const tjs_uint32* src = &srctop[x];
             for (int sy = top; sy < bottom; sy++)
             {
@@ -525,7 +521,7 @@ public:
         {
             const int left = paramx_.start_[x];
             int right = left + paramx_.length_[x];
-            float color_element[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+            float color_element[4] = {rounding_, rounding_, rounding_, rounding_};
             for (int sx = left; sx < right; sx++)
             {
                 const float weight = *weightx;
@@ -565,12 +561,7 @@ public:
     {
         const int srcwidth = srcrect.get_width();
         const int dstheight = destrect.get_height();
-#ifdef _DEBUG
         std::vector<tjs_uint32> work(srcwidth);
-#else
-        std::vector<tjs_uint32> work;
-        work.reserve(srcwidth);
-#endif
         const float* wstarty = &paramy_.weight_[0];
         // クリッピング部分スキップ
         for (int y = 0; y < clip.offsety_; y++)
@@ -592,12 +583,7 @@ public:
         }
         else
         { // 単純コピー以外は、一度テンポラリに書き出してから合成する
-#ifdef _DEBUG
             std::vector<tjs_uint32> dstwork(clip.getDestWidth());
-#else
-            std::vector<tjs_uint32> dstwork;
-            dstwork.reserve(clip.getDestWidth());
-#endif
             tjs_uint32* midbits = &dstwork[0]; // 途中処理用バッファ
             for (int y = clip.offsety_; y < clip.height_; y++)
             {
@@ -764,12 +750,7 @@ void ResamplerFunc(void* p)
 {
     Resampler::ThreadParameter* param = (Resampler::ThreadParameter*)p;
     const int width = param->width_;
-#ifdef _DEBUG
     std::vector<tjs_uint32> work(width);
-#else
-    std::vector<tjs_uint32> work;
-    work.reserve(width);
-#endif
 
     iTVPBaseBitmap* dest = param->dest_;
     const tTVPRect& destrect = *param->destrect_;
@@ -797,12 +778,7 @@ void ResamplerFunc(void* p)
     }
     else
     { // 単純コピー以外
-#ifdef _DEBUG
         std::vector<tjs_uint32> dstwork(param->clip_->getDestWidth());
-#else
-        std::vector<tjs_uint32> dstwork;
-        dstwork.reserve(param->clip_->getDestWidth());
-#endif
         tjs_uint32* midbits = &dstwork[0]; // 途中処理用バッファ
         for (int y = param->start_; y < param->end_; y++)
         {
@@ -840,7 +816,7 @@ void TVPAreaAvgResample(const tTVPResampleClipping& clip,
     Resampler sampler;
     sampler.ResampleAreaAvgMT(clip, blendfunc, dest, destrect, src, srcrect);
 }
-template<typename TWeightFunc>
+template<typename TWeightFunc, bool Round = false>
 void TVPWeightResample(const tTVPResampleClipping& clip,
                        const tTVPImageCopyFuncBase* blendfunc,
                        iTVPBaseBitmap* dest,
@@ -849,7 +825,7 @@ void TVPWeightResample(const tTVPResampleClipping& clip,
                        const tTVPRect& srcrect)
 {
     TWeightFunc weightfunc;
-    Resampler sampler;
+    Resampler sampler(Round);
     sampler.ResampleMT(clip, blendfunc, dest, destrect, src, srcrect, TWeightFunc::RANGE,
                        weightfunc);
 }
@@ -906,7 +882,7 @@ void TVPResampleImage(const tTVPRect& cliprect,
             switch (type)
             {
                 case stLinear:
-                    TVPWeightResample<BilinearWeight>(clip, func, dest, destrect, src, srcrect);
+                    TVPWeightResample<BilinearWeight, true>(clip, func, dest, destrect, src, srcrect);
                     break;
                 case stCubic:
                     TVPBicubicResample(clip, func, dest, destrect, src, srcrect, (float)typeopt);

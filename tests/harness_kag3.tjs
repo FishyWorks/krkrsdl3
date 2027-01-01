@@ -1,0 +1,77 @@
+Plugins.link("autotest.dll");
+var testOut = System.getArgument("-at_out");
+var testCase = System.getArgument("-kag-case");
+var testReport = "";
+function record(text) {
+    global.testReport += text + "\n";
+    AutoTest.write(global.testOut + "/state.txt", global.testReport);
+}
+function check(ok, name) {
+    if (!ok) throw name;
+    record("PASS " + name);
+}
+function pauseAt(label, tag, shot) {
+    var c = kag.conductor;
+    var status = tag == "p" ? c.mWait : c.mStop;
+    var deadline = System.getTickCount() + 5000;
+    do {
+        AutoTest.pump(2);
+        if (c.status == status && kag.currentLabel == label && c.lastTagName == tag) break;
+    } while (System.getTickCount() < deadline);
+    record(c.curStorage + " " + kag.currentLabel + " tag=" + c.lastTagName + " status=" + c.status);
+    check(c.status == status && c.curStorage == "first.ks" && kag.currentLabel == label &&
+          c.lastTagName == tag, label + " " + tag);
+    AutoTest.pump(4);
+    check(AutoTest.size() == "640x480" && AutoTest.capture(global.testOut + "/" + shot + ".png"),
+          shot + " frame " + AutoTest.checksum());
+}
+function journey(loading) {
+    if (loading) {
+        pauseAt("*start", "s", "before-load");
+        check(f.score === -1 && f.depth === void, "fresh process");
+        check(kag.loadBookMark(0), "load slot 0");
+    } else {
+        pauseAt("*start", "p", "opening");
+        check(kag.clickWaiting && kag.historyLayer.getLine(0) === "出発。", "opening text and page wait");
+        AutoTest.click(320, 240);
+    }
+    pauseAt("*choose", "s", "choice");
+    check(kag.currentPageName == "分岐" && f.score === 7 && f.depth === 1 &&
+          kag.conductor.callStackDepth == 0 && f.route === void, "choice flags and stack");
+    var history = kag.historyLayer;
+    // Restoring a bookmark inserts two blank history lines with the stock config.
+    var start = loading ? 2 : 1;
+    check(history.dataLines == start + 4 && history.getLine(start) === "桜：去哪儿？" &&
+          history.getLine(start + 1) === "海へ" && history.getLine(start + 2) === "山へ",
+          "macro dialogue and choices");
+    var layer = kag.current;
+    check(layer.numLinks == 2, "two links");
+    if (!loading) check(kag.saveBookMark(0), "save slot 0");
+    var link = layer.links[loading ? 1 : 0];
+    var x = layer.left + link.x[0] + (link.w[0] >> 1);
+    var y = layer.top + link.y[0] + (link.h[0] >> 1);
+    record("click " + x + "," + y);
+    AutoTest.click(x, y);
+    pauseAt("*finish", "s", "ending");
+    check(kag.historyLayer.currentLine === (loading ? "山の駅" : "海の駅"), "ending text");
+    record("route=" + f.route + " score=" + f.score);
+    check(f.route === (loading ? "hill" : "sea") && f.score === (loading ? 27 : 17),
+          "route and score");
+}
+try {
+    var modules = Plugins.getList();
+    record("plugins=" + modules.join(","));
+    for (var i = 0; i < modules.count; i++)
+        if (modules[i].toLowerCase().indexOf("kagparser") >= 0) throw "unexpected " + modules[i];
+    check(kagVersion == "3.32 stable rev. 2", "KAG " + kagVersion);
+    if (testCase == "template") {
+        pauseAt("*start", "ch", "greeting");
+        check(kag.historyLayer.currentLine === "こんにちは。", "greeting text");
+    } else if (testCase == "save" || testCase == "load") {
+        journey(testCase == "load");
+    } else throw "unexpected KAG3 case";
+    record("DONE " + testCase);
+} catch (e) {
+    record("FAIL " + (typeof e == "String" || typeof e == "string" ? e : e.message));
+}
+AutoTest.quit();

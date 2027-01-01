@@ -1,0 +1,37 @@
+var logList = [];
+function trace(s) { global.logList.add(s); global.logList.save(System.dataPath + "state.txt"); }
+function requireTest(ok, message) { if (!ok) throw message; trace("PASS " + message); }
+Plugins.link("autotest.dll");
+var route = ["*scenario","*accept","*corbitt'sHouse","*move","*Report","*endding"];
+var step = 0, prev = "", bad = false, staff = false;
+var limit = System.getTickCount()+105000;
+try {
+    while(true) {
+        AutoTest.pump(3);
+        var c = kag.conductor;
+        var current = c.curStorage + " " + kag.currentLabel;
+        if (current != prev) { trace(current); prev = current; }
+        if (System.getTickCount() > limit) throw "timeout " + c.lastTagName;
+        if (kag.currentLabel == "*BadEndding") bad = true;
+        if (c.curStorage == "staff.ks") staff = true;
+        if (c.status == c.mStop) {
+            if (step == route.count) {
+                requireTest(kag.currentLabel == "*menu" && bad && staff, "ending, credits and menu");
+                break;
+            }
+            kag.userChSpeed = kag.chSpeed = kag.actualChSpeed = 0;
+            var msg=kag.current, n=0;
+            for (; n<msg.numLinks; ++n) {
+                trace("link " + msg.links[n].target);
+                if (msg.links[n].target == route[step]) break;
+            }
+            requireTest(n < msg.numLinks, "choice " + route[step]);
+            step++;
+            msg.processLink(n);
+        } else if (kag.clickWaiting) kag.onPrimaryClick();
+    }
+    trace("DONE ending");
+} catch(e) {
+    trace("FAIL " + (typeof e == "String" || typeof e == "string" ? e : e.message));
+}
+AutoTest.quit();

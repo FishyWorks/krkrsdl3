@@ -138,15 +138,7 @@ struct premulalpha_blend_HDA_o_functor
     inline premulalpha_blend_HDA_o_functor(tjs_int opa) : opa_(opa) {}
     inline tjs_uint32 operator()(tjs_uint32 d, tjs_uint32 s) const
     {
-        tjs_uint32 dopa = (d & 0xff000000);
-        s = (((s & 0xff00ff) * opa_ >> 8) & 0xff00ff) + (((s >> 8) & 0xff00ff) * opa_ & 0xff00ff00);
-        tjs_uint32 sopa = (~s) >> 24;
-        tjs_uint32 a =
-            (((d & 0xff00ff) * sopa >> 8) & 0xff00ff) + (((d & 0xff00) * sopa >> 8) & 0xff00);
-        tjs_uint32 b = s;
-        tjs_uint32 tmp = ((a & b) + (((a ^ b) >> 1) & 0x7f7f7f7f)) & 0x80808080;
-        tmp = (tmp << 1) - (tmp >> 7);
-        return (((a + b - tmp) | tmp) & 0x00FFFFFF) + dopa;
+        return TVPAddAlphaBlend_HDA_n_a_o(d, s, opa_);
     }
 };
 

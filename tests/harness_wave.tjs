@@ -1,0 +1,18 @@
+// Control for the first audio marker. No KAG scripts or concurrent streams.
+Plugins.link("autotest.dll");
+var wav = new WaveSoundBuffer(win);
+wav.onStatusChanged = function(s) {};
+wav.open("bed.wav");
+wav.looping = false;
+var start = System.getTickCount();
+wav.play();
+var firstStatus = wav.status;
+while (wav.status == "play" && System.getTickCount() - start < 1800)
+    AutoTest.pump(1);
+var elapsed = System.getTickCount() - start;
+AutoTest.pump(5);
+var report = "first=" + firstStatus + " last=" + wav.status + " elapsed=" + elapsed + "ms\n";
+report += firstStatus == "play" && wav.status == "stop"
+    ? "DONE " + System.getArgument("-kag-case") + "\n" : "FAIL playback state\n";
+AutoTest.write(System.getArgument("-at_out") + "/state.txt", report);
+AutoTest.quit();

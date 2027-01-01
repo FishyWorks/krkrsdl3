@@ -15,6 +15,8 @@
 #ifndef __BLEND_UTIL_FUNC_H__
 #define __BLEND_UTIL_FUNC_H__
 
+#include "tvpgl.h"
+
 /** 飽和加算演算(8bit) */
 struct saturated_u8_add_func
 {
@@ -32,13 +34,10 @@ struct saturated_u8_add_func
  * _o          :    with opacity
  */
 struct premulalpha_blend_n_a_func
-{ // TVPAddAlphaBlend_n_a
-    saturated_u8_add_func sat_add_;
+{
     inline tjs_uint32 operator()(tjs_uint32 d, tjs_uint32 s) const
     {
-        tjs_uint32 sopa = (~s) >> 24;
-        return sat_add_(
-            (((d & 0xff00ff) * sopa >> 8) & 0xff00ff) + (((d & 0xff00) * sopa >> 8) & 0xff00), s);
+        return TVPAddAlphaBlend_n_a(d, s);
     }
 };
 /* struct add_alpha_blend_hda_n_a_func {	// TVPAddAlphaBlend_HDA_n_a

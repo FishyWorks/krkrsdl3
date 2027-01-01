@@ -11,8 +11,8 @@ permissions:
   contents: read
 
 jobs:
-  checkout:
-    name: Pinned core and source lists
+  manifests:
+    name: Source lists and Linux build scripts
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -24,12 +24,32 @@ jobs:
           test "$(git cat-file -t HEAD:cpp)" = tree
           cmake --list-presets=all
           cmake -P tests/check_sources.cmake
-      - name: Check the test entry points
+      - run: bash tests/linux_build.sh
+
+  runtime:
+    name: Windows engine and runtime
+    needs: manifests
+    runs-on: windows-2022
+    timeout-minutes: 120
+    env:
+      VCPKG_DISABLE_METRICS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Configure the engine with the pinned vcpkg baseline
         run: |
-          python3 -B tests/smoke.py --help
-          python3 -B tests/regression.py --help
-      - name: Compile and run the core tests
+          ./script/prepare-vcpkg.ps1
+          "VCPKG_ROOT=$env:VCPKG_ROOT" >> $env:GITHUB_ENV
+          cmake --preset "Windows Config MSVC" -B out/full -DENABLE_AUTOTEST=ON -DENABLE_DEVTOOLS=ON
+      - run: cmake --build out/full --config Release --parallel 3
+      - name: Configure the desktop tests with the engine dependencies
         run: |
-          cmake -S cpp/tests -B out/tests -DCMAKE_BUILD_TYPE=Release
-          cmake --build out/tests
-          ctest --test-dir out/tests --output-on-failure
+          cmake -S cpp/tests -B out/desktop -G "Visual Studio 17 2022" -A x64 `
+            -DTEST_DEVTOOLS_WINDOW=ON -DVCPKG_MANIFEST_INSTALL=OFF `
+            "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" `
+            "-DVCPKG_INSTALLED_DIR=$PWD/out/full/vcpkg_installed"
+      - run: cmake --build out/desktop --config Release
+      - run: ctest --test-dir out/desktop -C Release --output-on-failure --no-tests=error -R "^(console_log|devtools_window)$"
+      - run: python -B tests/smoke.py --exe out/full/Release/krkrsdl3.exe
+      - run: python -B tests/regression.py --exe out/full/Release/krkrsdl3.exe --disk-audio

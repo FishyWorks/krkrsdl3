@@ -26,6 +26,127 @@ python -B tests/regression.py --exe out/full/Release/krkrsdl3.exe --disk-audio
 - 画面与输入覆盖转场中间帧、两个主图层的取景与混合、缩放和全屏状态切换、模拟 ZoomView 回调、点击及关闭次窗口。实际 DPI 和移动端触摸需单独验证。
 - 脚本与存储覆盖 KAG 错误行、目录枚举、PBD、LZ4、最小 PSB v4、同槽位隔离、嵌入与外置缩略图。读档时颠倒两个目录的顺序，并校验文件时间和摘要。
 
+### KAG3 模板与跨进程读档
+
+使用 [krkrz/kag3 固定版本的 ZIP](https://github.com/krkrz/kag3/archive/1f3ab309106d210e3169bbbe0fb4e066ae463b42.zip)，解压后把原始 `data` 目录传给 `--data`。保留日文文件名和原始换行。使用干净的程序目录，避免旁边的补丁包或初始化脚本改变结果。
+
+```sh
+python -B tests/kag3.py --exe out/full/Release/krkrsdl3.exe --data out/kag3-1f3ab309106d210e3169bbbe0fb4e066ae463b42/data
+```
+
+脚本校验模板目录摘要，在独立的 `out/kag3-*/` 下运行三个软件离屏进程。原样模板使用独立存档目录。后两个进程只在副本中换入 `tests/kag3/` 的剧本，共用本轮的 0 号槽位。
+
+| 进程 | 检查内容 |
+|---|---|
+| `template` | KAG 3.32 stable rev. 2 使用内置解析器执行到 `*start`，历史行显示「こんにちは。」 |
+| `save` | 点击翻页，跨文件调用后返回，检查宏、台词、两个链接和分数 7，保存后点击「海へ」到达「海の駅」，分数 17 |
+| `load` | 从分数 −1 的入口读档，恢复同一选择页，点击「山へ」到达「山の駅」，分数 27 |
+
+每个进程的 `state.txt` 记录插件、标签、帧摘要和断言。检查退出码和完成标记后，比较读档前后的选择页 PNG、槽位内容摘要和修改时间。不同剧情画面须可区分。失败时查对应的 `runner.log` 和 `console.log`。固定字体下的字形和存档菜单操作仍需单独验证。跨引擎互读见下节。
+
+#### Windows 互读对照（可选）
+
+将 [吉里吉里 Z 1.4.0r2](https://github.com/krkrz/krkrz/releases/tag/1.4.0r2) 的 `krkrz_20171225r2.7z` 解压到 `out/`，在上述命令末尾追加 `--krkrz out/krkrz_20171225`。脚本核对并单独复制 `tvpwin64.exe`、`plugin64/menu.dll` 和 `plugin64/KAGParser.dll`。不传该选项时仍只跑 SDL3。
+
+启用对照后共启动 8 个进程。两端各跑模板问候、保存和自读，再分别读对方的存档。每次互读只把 `data0.kdt` 复制到空目录，检查读取前后文件摘要和修改时间。查看 `krkrz/from-sdl/state.txt` 和 `from-krkrz/load/state.txt` 核对两个方向。读档后都应回到分数 7 的选择页，走山线得到 27 分。
+
+Z 侧在模板副本加入 `AfterInit.tjs`，通过 KAG 的 `onPrimaryClick` 和 `processLink` 推进同一剧本。两端核对停点、台词、变量、分支与结局。SDL3 侧额外比较读取两种来源存档时的选择页和结局截图。Z 侧的真实输入和画面差异需单独验证。
+
+#### KAG3 扩展场景与音频对照
+
+沿用上面的模板和构建。完整运行需要 SDL disk 音频驱动和支持原始 I420 AVI 的 FFmpeg 构建。测试在本地生成色块图、短片和单声道方波，原模板保持不变。
+
+```sh
+python -B tests/kag3_suite.py --exe out/full/Release/krkrsdl3.exe --data out/kag3-1f3ab309106d210e3169bbbe0fb4e066ae463b42/data
+```
+
+默认运行 17 项。Windows 追加 `--krkrz out/krkrz_20171225` 后共 37 项。可在命令末尾用 `--only saves layout` 等组合选项缩小范围。每个读取进程只拿一份槽位副本，写入进程一次生成四个槽位。
+
+| 选项 | 验收条件 | Z 对照 |
+|---|---|---|
+| `saves` | 检查 c、z 两种 KDT 头和 8、24 位 BMP 的尺寸、色块及内嵌数据偏移。新写入的 24 位图还要核对消息框亮度 128 及中心列上下两处的混合色。重启后恢复到 chapter.ks 的渡し場，栈深 1，变量 41，输出「港」。返回 first.ks 后栈深 0，变量 42。读取前后槽位摘要、修改时间不变 | 自读及双向互读 |
+| `semantics` | 嵌套宏、带空格参数、缺省值和条件求值产生「青 空A既定B」与 22。bad.ks 的未闭合引号必须在第 3 行被拒绝 | 同一组断言 |
+| `complex` | 注册再移除自定义标签，捕获动态脚本异常。两层调用、嵌套宏和参数求值产生「入1青 空2青 空2出1戻0」与 23 | 同一组断言 |
+| `layout` | 26 号斜体复位为 24 号常规，再设字号 32，注音「うみ」在「海」后清空，第二行原点 (8, 84)、基线 44、行距 6，记录字体和文本宽度，换行与历史匹配，文字延迟按 25 → 0 → 25 切换 | 同一组状态断言 |
+| `modes` | 自动越过行末和页末等待，取消后停住，再跳过到停止标签并退出跳过模式 | 同一组断言 |
+| `layers` | 观察到交叉淡化等待，结束后核对底图像素、可见按钮与单次命中 | Z 调用链接处理，SDL3 注入点击 |
+| `wipe` | 黑白规则转场接左侧滚动，检查两次等待和结束像素。SDL3 另查中间帧方向与半透明消息框的合成像素 | 等待及结束状态 |
+| `blend` | 20 组加法 Alpha 快照与缩略图，另查饱和加法和单行、单列缩小到一个像素 | 同一组像素断言 |
+| `audio` | BGM、SE0、SE1 依次播放并等待结束。SE1 用测试信号模拟语音槽。磁盘录音须按顺序收到 132、220、367 个正沿 | 仅 SDL3 |
+| `video` | 两秒 AVI 经 FFmpeg rawvideo 解码，图层像素随播放改变，进度前进，`[wv]` 后停止 | 仅 SDL3 |
+| `plugins` | 剧本内调用 dirlist 列目录、util_generic 求摘要、PackinOne 写入并读回数组 | 仅 SDL3 |
+| `wave` | 不加载 KAG，直接用 WaveSoundBuffer 首次播放约 300 ms 的同一段 BGM 标记，必须收到 132 个正沿 | 仅 SDL3 |
+| `wave-short` | 同一播放器首次播放约 75 ms 的短音效，首个 125 ms 解码单元已到文件末尾，仍须收到 33 个正沿 | 仅 SDL3 |
+
+单独排查首次播放时无需模板。每个用例在新进程中播放一次，可重复执行下面的命令核对间歇性缺段。
+
+```sh
+python -B tests/kag3_suite.py --exe out/full/Release/krkrsdl3.exe --only wave wave-short
+```
+
+检查命令退出码和 `out/suite-*/results.json`。脚本在单项断言失败后继续其余独立测试，全部通过才退出 0。`state.txt` 的 `DONE` 只表示脚本完成，仍需通过宿主的文件、解码器和音频检查。音频要求 SDL disk 输出为 S16LE 双声道 44100 Hz，查看 `audio.raw` 和 `cycles.json` 可区分状态切换正常但实际静音或缺段的情况。
+
+SDL3 的 `sdl-layout/text.png`、`sdl-layers/button.png` 供复查。这组测试不判定跨引擎字形一致性、实体设备输出或真实作品兼容率。
+
+#### KAG 窗口与 E-mote
+
+```sh
+python -B tests/kag3_viewport.py --exe out/full/Release/krkrsdl3.exe --data out/kag3-1f3ab309106d210e3169bbbe0fb4e066ae463b42/data --gpu
+```
+
+默认使用软件渲染。追加 `--gpu` 需要可用的图形会话，同时检查 OpenGL 和 Vulkan 的启动日志，回退到软件渲染即失败。副本在 KAG 创建主图层前挂接 DrawDeviceD2Dm，第二个主图层通过 Motion.ResourceManager 和 Motion.Player 加载本地生成的 PSB v3 信号灯。检查首帧、透明边界、动作切换、卸载重载及 LayerExImage 的亮度操作。测试脚本实现 `ZoomView.resetScreenRect`，在原尺寸、半尺寸、全屏和还原后检查回调、截图投影与主图层点击。这里只覆盖该回调和自制模型。
+
+#### 旧测试存档与公开工程
+
+使用同一份固定版本的 KAG3 模板。旧档用本机可信的 `kag3.py` 和 `kag3_suite.py` 成功运行目录，后者应包含 `saves`。将示例路径换成实际输出。不要传入未知来源的游戏存档。
+
+```sh
+python -B tests/kag3_migrate.py --exe out/full/Release/krkrsdl3.exe --data out/kag3-1f3ab309106d210e3169bbbe0fb4e066ae463b42/data --base-run out/kag3-OLD --suite-run out/suite-OLD
+```
+
+脚本在新目录读取五种槽位副本，比较默认路线与旧记录，按扩展场景的断言核对其余四档，检查读取前后的文件摘要和修改时间。此项只验证这些剧本的旧档。
+
+公开工程分别取 [krkrz/kag3_ham 的 ZIP](https://github.com/krkrz/kag3_ham/archive/78906d60b61ca9dd5793920b134e22f8c15917b5.zip) 和 [Kirikiri SDL2 Demo 的 ZIP](https://github.com/krkrsdl2/krkrsdl2-kag3-demo/archive/56b5ec7aacf09bb8e0095192dfb423d1dfd93046.zip)。解压后保留原始目录和换行。以下命令校验输入摘要后使用独立副本，Windows 可分别追加 `--krkrz out/krkrz_20171225` 对照。
+
+```sh
+python -B tests/kag3_ham.py --exe out/full/Release/krkrsdl3.exe --data out/kag3_ham-78906d60b61ca9dd5793920b134e22f8c15917b5/data
+python -B tests/kag3_demo.py --exe out/full/Release/krkrsdl3.exe --data out/kag3-1f3ab309106d210e3169bbbe0fb4e066ae463b42/data --demo out/krkrsdl2-kag3-demo-56b5ec7aacf09bb8e0095192dfb423d1dfd93046/data-demo
+```
+
+- Ham 运行原菜单和问候，在副本的 `1.ks` 末尾追加检查点。通过 Ham 的快捷存读接口写入 500 号 BMP，随系统文件复制给新进程。标题从四项变为五项，系统变量从 79 改为 93，读档后保留 93，历史恢复且剧情分数从 41 前进到 42。单引擎写读共两次，加入 Z 后两次写入与四次读取共六次。
+- Demo 把原样 `data-demo` 覆盖到上述 Z 版 KAG3 模板副本，替换上游构建使用的 SDL2 模板。选择英文 KAG 介绍，使用跳读，先提交错误答案再输入正确乘积。核对 17 个雪花对象和计时器的启用与释放，最后从内部链接返回六项菜单。每个进程限时 90 秒，其他场景仍为 20 秒。只测这条路线，未触发外部网址。
+
+#### 两部公开作品的指定路线
+
+输入目录仅保留下表所列版本中的 `.ks`、`.tjs`、`.asd`、`.png`、`.bmp`、`.jpg`、`.tlg` 文件，扩展名忽略大小写。保留上游原始字节和路径大小写，排除 `bgm/`、`sound/`。使用有权测试的本地副本，脚本会在执行前校验目录摘要。仓库不提供作品文件。
+
+| 参数 | 来源 | 目录和额外筛选 |
+|---|---|---|
+| `haunting` | [The Haunting · 76fc97e](https://github.com/xhuang6/The_Haunting/tree/76fc97e3b82e62d6caa8a8524bf10eac66c274fd) | `Data/`，141 个文件 |
+| `yozakura` | [落樱约定 · 913c32c](https://github.com/bakaxh/Yozakura-Luminoir/tree/913c32c328406bedf061e3f23403cee4cdf4bd0c) | `data/`，排除 `fgimage/`，`rule/` 仅保留 `ysr036.png`，89 个文件 |
+
+```sh
+python -B tests/kag3_works.py haunting --exe out/full/Release/krkrsdl3.exe --data out/haunt-76fc97e/Data
+python -B tests/kag3_works.py yozakura --exe out/full/Release/krkrsdl3.exe --data out/yoza-913c32c/data
+```
+
+两项均在独立副本里用静音 WAV 占位，通过剧本链接处理函数选择菜单。用例只执行指定路线，不验证原版音频、外部二进制插件或全部按钮。
+
+- The Haunting 将混合编码的非 ASCII 脚本转为 UTF-16，存档重定向到独立目录。依次选择 Start、Accept、Corbitt's House、Leave、Report、Yes，检查坏结局、制作名单和返回主菜单。
+- 落樱约定替换三个脚本中的音频后缀，在已发布的第一章末尾追加停止标签。检查标题、自定义存读菜单的 8 个槽位和 19 个链接、章节工具栏和 16 次等待。用 KAG 接口跳过确认框写入 0 号档，在新进程核对读档列表后恢复，再次抵达章节末尾。读档前后检查槽位内容和修改时间。
+
+#### 多通道暂停与恢复
+
+在同一播放设备上检查单路暂停。无需 KAG 数据，使用 SDL disk 和合成测试信号。
+
+```sh
+python -B tests/wave_controls.py --exe out/full/Release/krkrsdl3.exe
+```
+
+- `isolation` 让语音槽以暂停状态起播，另一通道播放音效。恢复语音后分别在播放前和暂停期间定位到第 6600 个采样，最后完整重播。五段分别应有 220、132、66、66、132 个正沿。
+- `overlap` 验证两路实际混音、中途暂停后另一通道独立输出、再恢复剩余语音。
+- `fades` 循环 75 ms 的短音效，检查淡入、持续输出、淡出和停止。检查点和录音保存在 `out/controls-*/`。
+
 ### 插件与可见窗口
 
 插件冒烟会在全新进程中检查错误模块名、字节序常量、UTF-16LE 摘要、DrawDeviceD2D 尺寸、KAGParserExb 替换和 KAG 标签跳转。

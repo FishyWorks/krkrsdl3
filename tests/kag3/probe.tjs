@@ -1,0 +1,92 @@
+// Exercise an actual second root on the KAG window. This is our own viewport
+// implementation of the ZoomView callback used by DrawDeviceD2Dm.
+class Viewport {
+    var layer;
+    var changes = 0;
+    function Viewport(root) { layer = root; }
+    function resetScreenRect() {
+        var n = kag.zoomNumer, d = kag.zoomDenom;
+        layer.viewState.setRect(128*n\d, 128*n\d, 256*n\d, 256*n\d, 0);
+        changes++;
+    }
+}
+
+function drawSignal(manager, layer) {
+    var model = manager.load("signal.psb");
+    requireTest(model.spec == "krkr", "load PSB");
+    var player = new Motion.Player(manager);
+    player.chara = "Beacon";
+    player.play("idle", 0);
+    player.setCoord(64, 64);
+    player.progress(0);
+    player.draw(layer);
+    trace("first " + layer.getMainPixel(64, 64));
+    requireTest(player.playing && layer.getMainPixel(64, 64) == 0x505050 &&
+                layer.getMaskPixel(64, 64) == 255 && layer.getMaskPixel(8, 8) == 0, "first frame");
+    player.play("lit", 0);
+    player.progress(16);
+    player.draw(layer);
+    requireTest(layer.getMainPixel(64, 64) == 0xe0e0e0, "motion switch");
+    invalidate player;
+    manager.unload("signal.psb");
+}
+
+function runProbe() {
+    Plugins.link("emoteplayer.dll");
+    Plugins.link("layerExImage.dll");
+    var dd = global.device;
+    var panel = new Layer(kag, null);
+    panel.setSize(128, 128);
+    panel.setImageSize(128, 128);
+    panel.visible = true;
+    panel.viewState.order = 5;
+    var manager = new Motion.ResourceManager(kag, 2);
+    drawSignal(manager, panel);
+    panel.fillRect(0, 0, 128, 128, 0xff000000);
+    panel.light(32, 0);
+    requireTest(panel.getMainPixel(64, 64) != 0, "LayerExImage light");
+    drawSignal(manager, panel);
+    kag.ZoomView = new Viewport(panel);
+    var sample = new Layer(kag, kag.fore.base);
+    sample.visible = false;
+    kag.primaryLayer.onClick = function(x, y) { global.landing = x + "," + y; };
+    var names = ["normal", "half", "fullscreen", "restored"];
+    for (var j = 0; j < names.count; j++) {
+        var before = kag.ZoomView.changes;
+        if (j == 0) dd.setScreenRect(0, 0, 640, 480);
+        if (j == 1) kag.setZoom(1, 2);
+        if (j == 2) kag.fullScreen = true;
+        if (j == 3) { kag.fullScreen = false; kag.setZoom(1, 1); }
+        dd.update(1);
+        AutoTest.pump(5);
+        requireTest(dd.primaryLayers.count == 2 && kag.ZoomView.changes > before &&
+                    kag.fullScreen == (j == 2), names[j] + " refresh");
+        var path = System.dataPath + names[j] + ".png";
+        requireTest(AutoTest.capture(path), names[j] + " capture");
+        sample.loadImages(path);
+        var center = (j == 1 || j == 2) ? 96 : 192;
+        var other = 288 - center;
+        trace("view " + sample.getMainPixel(center, center) + " " + sample.getMainPixel(other, other));
+        requireTest(sample.getMainPixel(center, center) == 0xe0e0e0 &&
+                    sample.getMainPixel(other, other) != 0xe0e0e0, names[j] + " projected sprite");
+        global.landing = "";
+        AutoTest.click(320, 240);
+        AutoTest.pump(5);
+        requireTest(global.landing == "320,240", names[j] + " primary click " + global.landing);
+    }
+    invalidate sample;
+    invalidate manager;
+}
+var logList = [];
+function trace(s) { global.logList.add(s); global.logList.save(System.dataPath + "state.txt"); }
+function requireTest(ok, message) { if (!ok) throw message; trace("PASS " + message); }
+Plugins.link("autotest.dll");
+try {
+    while (kag.conductor.status != kag.conductor.mStop) AutoTest.pump(2);
+    trace("ready");
+    runProbe();
+    trace("DONE probe");
+} catch(e) {
+    trace("FAIL " + (typeof e == "String" || typeof e == "string" ? e : e.message));
+}
+AutoTest.quit();

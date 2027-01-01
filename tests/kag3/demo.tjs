@@ -1,0 +1,92 @@
+// Select only the demo's internal links. Its final page also offers external URLs.
+var demoLog = [];
+var phase = 0;
+var entered = false;
+var finished = false;
+var timeoutAt = System.getTickCount() + 80000;
+function record(text) {
+    global.demoLog.add(text);
+    global.demoLog.save(System.dataPath + "state.txt");
+}
+function check(ok, what) {
+    if (!ok) throw what;
+    record("PASS " + what);
+}
+function selectInternal(index, target) {
+    var item = kag.current.links[index];
+    check(item.target == target && item.exp == "" && item.storage == "", "link " + target);
+    kag.current.processLink(index);
+}
+function advance() {
+    var c = kag.conductor;
+    var label = kag.currentLabel;
+    if (c.status != c.mStop) {
+        if (!kag.clickWaiting) return;
+        if (global.phase == 1) {
+            if (!global.entered) {
+                check(label == "*about_kag_en", "English introduction");
+                global.entered = true;
+            }
+            kag.skipToStop();
+        } else {
+            if (global.phase == 3 && label == "*about_kag_9_en") {
+                check(snow_object.snows.count == 17 && snow_object.timer.enabled, "snow active");
+                global.phase = 4;
+            }
+            kag.onPrimaryClick();
+        }
+        return;
+    }
+    record(c.curStorage + " " + label + " phase=" + global.phase);
+    if (global.phase == 0 || global.phase == 5) {
+        check(label == "*syokai_start" && kag.current.numLinks == 6, "six menu entries");
+        if (global.phase == 5) {
+            record("DONE demo");
+            global.finished = true;
+        } else {
+            kag.userChSpeed = kag.chSpeed = kag.actualChSpeed = 0;
+            global.phase = 1;
+            selectInternal(3, "*about_kag_en");
+        }
+    } else if (global.phase == 1 || global.phase == 2) {
+        check(global.entered && label == "*about_kag_var_0_en" && kag.current.numLinks == 3, "math prompt");
+        check(f.ans == f.v1 * f.v2 && f.ans > 0, "positive product");
+        if (global.phase == 2) check(f.input === "0", "incorrect answer committed");
+        kag.current.links[0].object.text = global.phase == 1 ? "0" : "" + f.ans;
+        global.phase++;
+        selectInternal(1, "*about_kag_var_1_en");
+    } else {
+        check(global.phase == 4 && label == "*about_kag_fin_en" &&
+              kag.current.numLinks == 4 && f.input === "" + f.ans, "correct answer and final page");
+        check(snow_object.snows.count == 0 && snow_object.timer === void, "snow released");
+        global.phase = 5;
+        selectInternal(3, "*to_syokai_start");
+    }
+}
+function tick() {
+    try {
+        if (System.getTickCount() > global.timeoutAt) throw "timeout";
+        advance();
+    } catch (e) {
+        record("FAIL " + (typeof e == "String" || typeof e == "string" ? e : e.message) +
+               " at " + kag.currentLabel + " " + kag.conductor.lastTagName);
+        global.finished = true;
+    }
+@if (kirikiriz)
+    if (global.finished) System.exit();
+@endif
+}
+@if (kirikiriz)
+kag.visible = false;
+var demoTimer = new Timer(tick, "");
+demoTimer.interval = 25;
+demoTimer.enabled = true;
+@endif
+@if (!kirikiriz)
+Plugins.link("autotest.dll");
+while (!finished) {
+    AutoTest.pump(2);
+    tick();
+}
+AutoTest.quit();
+@endif

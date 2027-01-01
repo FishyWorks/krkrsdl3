@@ -11,8 +11,8 @@ permissions:
   contents: read
 
 jobs:
-  pixels:
-    name: Movie tests (${{ matrix.os }})
+  core:
+    name: Core tests (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -25,4 +25,4 @@ jobs:
           persist-credentials: false
       - run: cmake -S cpp/tests -B out/tests -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build out/tests --config Release
-      - run: ctest --test-dir out/tests -C Release --output-on-failure
+      - run: ctest --test-dir out/tests -C Release --output-on-failure --no-tests=error

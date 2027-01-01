@@ -80,10 +80,12 @@ extern "C"
 
     static inline tjs_uint32 TVPAddAlphaBlend_n_a(tjs_uint32 dest, tjs_uint32 src) noexcept
     {
-        tjs_uint32 sopa = (~src) >> 24;
-        return TVPSaturatedAdd((((dest & 0xff00ff) * sopa >> 8) & 0xff00ff) +
-                                   (((dest & 0xff00) * sopa >> 8) & 0xff00),
-                               src);
+        // Match Kirikiri Z: subtract the truncated covered part. Multiplying
+        // by (255 - alpha) instead darkens even a fully transparent overlay.
+        const tjs_uint32 alpha = src >> 24;
+        const tjs_uint32 covered = (((dest & 0xff00ff) * alpha >> 8) & 0xff00ff) |
+                                   (((dest & 0x00ff00) * alpha >> 8) & 0x00ff00);
+        return TVPSaturatedAdd((dest & 0xffffff) - covered, src);
     }
 
     static inline tjs_uint32 TVPAddAlphaBlend_HDA_n_a(tjs_uint32 dest, tjs_uint32 src) noexcept

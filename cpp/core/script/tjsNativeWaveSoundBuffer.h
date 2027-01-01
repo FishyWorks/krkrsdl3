@@ -253,7 +253,7 @@ public:
     virtual bool FillL2Buffer(bool firstwrite, bool fromdecodethread) override;
 
 private:
-    void PrepareToReadL2Buffer(bool firstread);
+    bool PrepareToReadL2Buffer();
     tjs_uint ReadL2Buffer(void* buffer, tTVPWaveSegmentQueue& segments);
 
     void FillDSBuffer(tjs_int writepos, tTVPWaveSegmentQueue& segments);

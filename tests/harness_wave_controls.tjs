@@ -1,0 +1,88 @@
+// Wave controls run on the smoke window without KAG or user assets.
+Plugins.link("autotest.dll");
+var command = System.getArgument("-kag-case");
+var out = System.getArgument("-at_out");
+var report = "";
+function log(text) {
+    global.report += text + "\n";
+    AutoTest.write(global.out + "/state.txt", global.report);
+}
+function check(ok, message) {
+    if (!ok) throw message;
+    log("PASS " + message);
+}
+function pump(ms) {
+    var start = System.getTickCount();
+    while (System.getTickCount() - start < ms) AutoTest.pump(1);
+}
+function sound(name) {
+    var w = new WaveSoundBuffer(win);
+    w.onStatusChanged = function(s) {};
+    w.onFadeCompleted = function() {};
+    w.open(name);
+    w.looping = false;
+    return w;
+}
+function finish(w) {
+    var start = System.getTickCount();
+    while (w.status == "play" && System.getTickCount() - start < 2500) AutoTest.pump(1);
+    check(w.status == "stop", "playback completed");
+    pump(150);
+}
+function isolation() {
+    var voice = sound("voice.wav");
+    var effect = sound("effect.wav");
+    voice.paused = true;
+    voice.play();
+    effect.play();
+    finish(effect);
+    check(voice.paused && voice.status == "play", "paused voice survives another channel");
+    voice.paused = false;
+    finish(voice);
+    voice.samplePosition = 6600;
+    voice.play();
+    finish(voice);
+    voice.paused = true;
+    voice.play();
+    voice.samplePosition = 6600;
+    voice.paused = false;
+    finish(voice);
+    voice.play();
+    finish(voice);
+}
+function overlap() {
+    var voice = sound("voice.wav");
+    var effect = sound("effect.wav");
+    voice.play();
+    effect.play();
+    pump(80);
+    voice.paused = true;
+    finish(effect);
+    check(voice.paused && voice.status == "play", "voice paused mid-play");
+    voice.paused = false;
+    finish(voice);
+}
+function fades() {
+    var w = sound("short.wav");
+    w.looping = true;
+    w.volume = 0;
+    w.play();
+    w.fade(100000, 360);
+    pump(600);
+    check(w.volume == 100000 && w.status == "play", "loop and fade in");
+    w.fade(0, 360);
+    pump(600);
+    check(w.volume == 0 && w.status == "play", "fade out");
+    w.stop();
+    check(w.status == "stop", "stop loop");
+}
+try {
+    if (command == "isolation") isolation();
+    else if (command == "fades") fades();
+    else if (command == "overlap") overlap();
+    else throw "unknown case";
+    log("DONE " + command);
+} catch (e) {
+    log("FAIL " + (typeof e == "String" || typeof e == "string" ? e : e.message));
+}
+AutoTest.quit();

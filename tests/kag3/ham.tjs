@@ -1,0 +1,81 @@
+// Drive Ham's own sample title, quick-save controls and cross-process load.
+var hamCase = System.getArgument("-kag-case");
+var hamLog = [];
+var phase = 0;
+var timeoutAt = System.getTickCount() + 10000;
+var finished = false;
+function record(text) {
+    global.hamLog.add(text);
+    global.hamLog.save(System.dataPath + "state.txt");
+}
+function check(ok, what) {
+    if (!ok) throw what;
+    record("PASS " + what);
+}
+function advance() {
+    var c = kag.conductor;
+    if (c.status != c.mStop) return;
+    record(c.curStorage + " " + kag.currentLabel + " phase=" + global.phase);
+    var writing = global.hamCase == "write";
+    if (global.phase == 0) {
+        check(kagVersion == "3.32 stable rev. 2" && MBVersion == "1.0b", "KAG3 Ham version");
+        check(c.curStorage == "title.ks" && kag.currentLabel == "*title" &&
+              kag.current.numLinks == (writing ? 4 : 5), "title and continue availability");
+        check(MBSystemPref.quickSaveBookMark == 500 && kag.saveThumbnail, "quick slot");
+        kag.historyLayer.storeState = true;
+        global.phase = 1;
+        if (writing) {
+            check(sf.session === void, "fresh system variables");
+            kag.current.processLink(0);
+        } else {
+            check(sf.session === 79 && f.score === void, "system variables restored at startup");
+            sf.session = 93;
+            _QuickSaves.fore.quickLoad(false);
+        }
+        return;
+    }
+    if (global.phase == 1) {
+        check(c.curStorage == "1.ks" && kag.currentLabel == "*port" && f.score === 41, "chapter flags");
+        var h = kag.historyLayer;
+        record("history=" + h.getLine(0) + "/" + h.currentLine);
+        check(h.getLine(0) === "こんにちは。" && h.currentLine === "航路", "stored and replayed history");
+        if (writing) {
+            _QuickSaves.fore.quickSave(false);
+            check(Storages.isExistentStorage(kag.getBookMarkFileNameAtNum(500)), "quick save");
+        } else {
+            check(sf.session === 93 && tf.lastloaded_savenum == 500, "quick load preserves system flags");
+        }
+        global.phase = 2;
+        kag.processGo();
+        return;
+    }
+    check(kag.currentLabel == "*arrived" && f.score === 42, "continue after bookmark");
+    record("DONE " + global.hamCase);
+    global.finished = true;
+}
+function tick() {
+    try {
+        if (System.getTickCount() > global.timeoutAt) throw "timeout";
+        advance();
+    } catch (e) {
+        record("FAIL " + (typeof e == "String" || typeof e == "string" ? e : e.message));
+        global.finished = true;
+    }
+@if (kirikiriz)
+    if (global.finished) System.exit();
+@endif
+}
+@if (kirikiriz)
+kag.visible = false;
+var hamTimer = new Timer(tick, "");
+hamTimer.interval = 25;
+hamTimer.enabled = true;
+@endif
+@if (!kirikiriz)
+Plugins.link("autotest.dll");
+while (!finished) {
+    AutoTest.pump(2);
+    tick();
+}
+AutoTest.quit();
+@endif

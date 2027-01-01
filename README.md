@@ -9,7 +9,7 @@ KRKRSDL3 是用 C++17 和 SDL3 实现的跨平台吉里吉里（KiriKiri）视�
 引擎源码、构建脚本和测试在同一个仓库中。`cpp/` 是普通目录，克隆后即可检查七个平台的源文件清单（需要 CMake 3.28+）。
 
 ```sh
-git clone https://github.com/RichardGuan1/krkrsdl3.git
+git clone https://github.com/FishyWorks/krkrsdl3.git
 cd krkrsdl3
 cmake -P tests/check_sources.cmake
 ```
@@ -98,7 +98,7 @@ cmake --build --preset "Windows Release Build MSVC 2026" --target check_bpg
 
 ## 核心单元测试
 
-检查影片像素转换和 Theora 头包拆分时，从本仓库根目录运行以下命令。需要 CMake 3.20+ 和 C++17 编译器，无需下载引擎依赖。
+从仓库根目录运行以下命令，检查影片像素转换、Theora 头包拆分、精灵合成和图层快照。需要 CMake 3.20+ 和 C++17 编译器，无需下载引擎依赖。
 
 ```sh
 cmake -S cpp/tests -B out/tests -DCMAKE_BUILD_TYPE=Release
