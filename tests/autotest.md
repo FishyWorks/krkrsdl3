@@ -85,6 +85,18 @@ python -B tests/kag3_suite.py --exe out/full/Release/krkrsdl3.exe --only wave wa
 
 SDL3 的 `sdl-layout/text.png`、`sdl-layers/button.png` 供复查。这组测试不判定跨引擎字形一致性、实体设备输出或真实作品兼容率。
 
+#### 多通道暂停与恢复
+
+在同一播放设备上检查单路暂停。无需 KAG 数据，使用 SDL disk 和合成测试信号。
+
+```sh
+python -B tests/wave_controls.py --exe out/full/Release/krkrsdl3.exe
+```
+
+- `isolation` 让语音槽以暂停状态起播，另一通道播放音效。恢复语音后分别在播放前和暂停期间定位到第 6600 个采样，最后完整重播。五段分别应有 220、132、66、66、132 个正沿。
+- `overlap` 验证两路实际混音、中途暂停后另一通道独立输出、再恢复剩余语音。
+- `fades` 循环 75 ms 的短音效，检查淡入、持续输出、淡出和停止。检查点和录音保存在 `out/controls-*/`。
+
 ### 插件与可见窗口
 
 插件冒烟会在全新进程中检查错误模块名、字节序常量、UTF-16LE 摘要、DrawDeviceD2D 尺寸、KAGParserExb 替换和 KAG 标签跳转。

@@ -178,6 +178,11 @@ public:
     {
         if (_playing)
             return;
+        if (!SDL_GetAudioStreamDevice(_stream) && !SDL_BindAudioStream(sdl_audio_device, _stream))
+        {
+            SDL_Log("Couldn't resume audio stream: %s", SDL_GetError());
+            return;
+        }
         // 所有缓冲区共用播放设备，用引用计数决定何时真正暂停/恢复设备。
         // 通过增益静音会让 @wvoice 依赖的播放状态错乱，因此只在没有活动流时暂停设备。
         {
@@ -190,6 +195,10 @@ public:
     }
     virtual void Pause() override
     {
+        // A running shared device drains every bound stream, even a voice
+        // primed in the paused state. Keep drained streams bound for reuse.
+        if (!_playing || SDL_GetAudioStreamQueued(_stream) > 0)
+            SDL_UnbindAudioStream(_stream);
         if (!_playing)
             return;
         {
@@ -204,7 +213,8 @@ public:
 
     virtual void Stop() override
     {
-        Pause();
+        if (_playing)
+            Pause();
         totalBufferSize = 0;
         _bufferIdx = -1;
         Reset();

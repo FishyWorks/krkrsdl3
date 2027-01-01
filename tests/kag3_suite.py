@@ -87,23 +87,26 @@ def verify_slot(path, index):
             raise RuntimeError(f"unexpected thumbnail color at {x}: {bgr.hex()}")
 
 
-def verify_audio(dest, markers, frames=MARKER_FRAMES):
+def disk_samples(dest):
     if "format=S16LE channels=2 freq=44100" not in kag3.read_text(dest / "console.log"):
         raise RuntimeError("expected SDL disk S16LE stereo 44100 Hz")
-    # Count rising edges in each burst. A 150 ms gap separates channels.
-    bursts = []
-    last = -44100
     pcm = (dest / "audio.raw").read_bytes()
     if len(pcm) % 4:
         raise RuntimeError("incomplete stereo sample")
-    for i, (left, right) in enumerate(struct.iter_unpack("<hh", pcm)):
+    return struct.iter_unpack("<hh", pcm)
+
+
+def verify_audio(dest, expected):
+    # Count rising edges in each burst. A 150 ms gap separates channels.
+    bursts = []
+    last = -44100
+    for i, (left, right) in enumerate(disk_samples(dest)):
         if left > 500 and right > 500:
             if i - last > 4410:
                 bursts.append(0)
             if i - last > 1:
                 bursts[-1] += 1
             last = i
-    expected = [frames // period for _, period in markers]
     print("PCM cycles", bursts)
     (dest / "cycles.json").write_text(json.dumps(bursts) + "\n", encoding="utf-8")
     if bursts != expected:
@@ -115,11 +118,11 @@ def execute(engine, exe, game, dest, case):
         kag3.run_krkrz(exe, game, dest, case)
     elif case in WAVE_FRAMES:
         kag3.run(exe, game, dest, dest, case=case, harness="harness_wave.tjs", disk_audio=True)
-        verify_audio(dest, MARKERS[:1], WAVE_FRAMES[case])
+        verify_audio(dest, [WAVE_FRAMES[case] // MARKERS[0][1]])
     else:
         kag3.run(exe, game, dest, dest, case=case, harness="kag3/suite.tjs", disk_audio=case == "audio")
         if case == "audio":
-            verify_audio(dest, MARKERS)
+            verify_audio(dest, [MARKER_FRAMES // period for _, period in MARKERS])
         if case == "video":
             log = kag3.read_text(dest / "console.log")
             if "Movie: demuxer=ffmpeg video=ffmpeg codec=rawvideo" not in log:

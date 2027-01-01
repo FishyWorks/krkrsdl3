@@ -1705,6 +1705,8 @@ void tTJSNI_WaveSoundBuffer::StartPlay()
 
         // Prime synchronously before Play, even if the playback thread has
         // not yet observed the primary buffer start request.
+        if (Paused)
+            SoundBuffer->Pause();
         BufferPlaying = true;
         FillL2Buffer(true, false);
         FillBuffer(true, false);
@@ -1932,7 +1934,11 @@ void tTJSNI_WaveSoundBuffer::SetSamplePosition(tjs_uint64 pos)
     if (InputFormat.TotalSamples && InputFormat.TotalSamples <= possamples)
         return;
 
-    if (BufferPlaying && DSBufferPlaying)
+    // A paused voice may already have decoded and queued the old position.
+    // Keep the decoder out until both queues are rebuilt at the new sample.
+    tTJSCriticalSectionHolder holder(BufferCS);
+    tTJSCriticalSectionHolder l2holder(L2BufferCS);
+    if (BufferPlaying)
     {
         StopPlay();
         LoopManager->SetPosition(possamples);
