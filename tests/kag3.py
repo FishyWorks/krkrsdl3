@@ -1,6 +1,7 @@
 """Run the stock krkrz/kag3 template and a two-route bookmark round trip."""
 import argparse
 import hashlib
+import os
 import shutil
 import subprocess
 import sys
@@ -24,19 +25,25 @@ def data_hash(folder):
     return digest.hexdigest()
 
 
-def run(exe, game, dest, saves):
-    case = dest.name
-    dest.mkdir()
+def run(exe, game, dest, saves, *, case=None, harness="harness_kag3.tjs", disk_audio=False):
+    case = case or dest.name
+    dest.mkdir(exist_ok=dest == saves)
     saves.mkdir(exist_ok=True)
+    if (dest / "state.txt").exists():
+        raise RuntimeError(f"stale state in {dest}")
     cmd = [
         sys.executable, "-B", str(TESTS / "run.py"), "--exe", str(exe),
-        "--game", str(game), "--harness", str(TESTS / "harness_kag3.tjs"),
+        "--game", str(game), "--harness", str(TESTS / harness),
         "--window", "640x480", "--dummy", "--dump-last", "--out", str(dest),
         "--frames", "200000", "--timeout", "20", "--arg", f"kag-case={case}",
         "--arg", f"save-dir={saves.as_posix()}",
     ]
+    env = os.environ.copy()
+    if disk_audio:
+        cmd.append("--nosound")
+        env.update(SDL_AUDIO_DRIVER="disk", SDL_AUDIO_DISK_OUTPUT_FILE=str(dest / "audio.raw"))
     with (dest / "runner.log").open("wb") as log:
-        result = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT)
+        result = subprocess.run(cmd, env=env, stdout=log, stderr=subprocess.STDOUT)
     verify(dest, case, result.returncode)
 
 
@@ -81,8 +88,10 @@ def trace(dest):
     return steps
 
 
-def run_krkrz(exe, game, dest, case, baseline):
+def run_krkrz(exe, game, dest, case, baseline=None):
     dest.mkdir(exist_ok=True)
+    if (dest / "state.txt").exists():
+        raise RuntimeError(f"stale state in {dest}")
     cmd = [str(exe), str(game), f"-datapath={dest}", f"-kag-case={case}",
            "-logoutput=yes", "-logerror=yes", "-debugwin=no"]
     startup = subprocess.STARTUPINFO()
@@ -96,7 +105,7 @@ def run_krkrz(exe, game, dest, case, baseline):
                                 stdout=console, stderr=subprocess.STDOUT)
         print(f"exit={result.returncode}", file=log)
     verify(dest, case, result.returncode)
-    if trace(dest) != trace(baseline / case):
+    if baseline is not None and trace(dest) != trace(baseline / case):
         raise RuntimeError(f"scenario trace differs from SDL3 in {dest}")
 
 

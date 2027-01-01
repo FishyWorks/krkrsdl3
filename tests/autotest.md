@@ -52,6 +52,38 @@ python -B tests/kag3.py --exe out/full/Release/krkrsdl3.exe --data out/kag3-1f3a
 
 Z 侧在模板副本加入 `AfterInit.tjs`，通过 KAG 的 `onPrimaryClick` 和 `processLink` 推进同一剧本。两端核对停点、台词、变量、分支与结局。SDL3 侧额外比较读取两种来源存档时的选择页和结局截图。Z 侧的真实输入和画面差异需单独验证。
 
+#### KAG3 扩展场景与音频对照
+
+沿用上面的模板和构建。完整运行需要 SDL disk 音频驱动和支持原始 I420 AVI 的 FFmpeg 构建。测试在本地生成色块图、短片和单声道方波，原模板保持不变。
+
+```sh
+python -B tests/kag3_suite.py --exe out/full/Release/krkrsdl3.exe --data out/kag3-1f3ab309106d210e3169bbbe0fb4e066ae463b42/data
+```
+
+默认运行 13 项。Windows 追加 `--krkrz out/krkrz_20171225` 后共 30 项。可在命令末尾用 `--only saves layout` 等组合选项缩小范围。每个读取进程只拿一份槽位副本，写入进程一次生成四个槽位。
+
+| 选项 | 验收条件 | Z 对照 |
+|---|---|---|
+| `saves` | 检查 c、z 两种 KDT 头和 8、24 位 BMP 的尺寸、色块及内嵌数据偏移。重启后恢复到 chapter.ks 的渡し場，栈深 1，变量 41，输出「港」。返回 first.ks 后栈深 0，变量 42。读取前后槽位摘要、修改时间不变 | 自读及双向互读 |
+| `semantics` | 嵌套宏、带空格参数、缺省值和条件求值产生「青 空A既定B」与 22。bad.ks 的未闭合引号必须在第 3 行被拒绝 | 同一组断言 |
+| `layout` | 字号 32，注音「うみ」在「海」后清空，换行与历史匹配，文字延迟按 25 → 0 → 25 切换 | 同一组状态断言 |
+| `modes` | 自动越过行末和页末等待，取消后停住，再跳过到停止标签并退出跳过模式 | 同一组断言 |
+| `layers` | 观察到交叉淡化等待，结束后核对底图像素、可见按钮与单次命中 | Z 调用链接处理，SDL3 注入点击 |
+| `audio` | BGM、SE0、SE1 依次播放并等待结束。SE1 用测试信号模拟语音槽。磁盘录音须按顺序收到 132、220、367 个正沿 | 仅 SDL3 |
+| `video` | 两秒 AVI 经 FFmpeg rawvideo 解码，图层像素随播放改变，进度前进，`[wv]` 后停止 | 仅 SDL3 |
+| `plugins` | 剧本内调用 dirlist 列目录、util_generic 求摘要、PackinOne 写入并读回数组 | 仅 SDL3 |
+| `wave` | 不加载 KAG，直接用 WaveSoundBuffer 首次播放约 300 ms 的同一段 BGM 标记，必须收到 132 个正沿 | 仅 SDL3 |
+
+单独排查首次播放时无需模板，可重复执行下面的命令，每次使用新进程。
+
+```sh
+python -B tests/kag3_suite.py --exe out/full/Release/krkrsdl3.exe --only wave
+```
+
+检查命令退出码和 `out/suite-*/results.json`。脚本在单项断言失败后继续其余独立测试，全部通过才退出 0。`state.txt` 的 `DONE` 只表示脚本完成，仍需通过宿主的文件、解码器和音频检查。音频要求 SDL disk 输出为 S16LE 双声道 44100 Hz，查看 `audio.raw` 和 `cycles.json` 可区分状态切换正常但实际静音或缺段的情况。
+
+SDL3 的 `sdl-layout/text.png`、`sdl-layers/button.png` 供复查。这组测试不判定跨引擎字形一致性、实体设备输出或真实作品兼容率。
+
 ### 插件与可见窗口
 
 插件冒烟会在全新进程中检查错误模块名、字节序常量、UTF-16LE 摘要、DrawDeviceD2D 尺寸、KAGParserExb 替换和 KAG 标签跳转。

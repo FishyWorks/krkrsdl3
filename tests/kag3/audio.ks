@@ -1,0 +1,12 @@
+*start
+[eval exp="tf.start = System.getTickCount()"]
+[playbgm storage=bed.wav loop=false]
+[eval exp="tf.bgm = kag.bgm.currentBuffer.status"][wl canskip=false]
+[eval exp="tf.elapsed = System.getTickCount() - tf.start"]
+[wait time=150 canskip=false]
+[playse storage=effect.wav buf=0]
+[eval exp="tf.effect = kag.se[0].status"][ws buf=0 canskip=false]
+[wait time=150 canskip=false]
+[playse storage=voice.wav buf=1]
+[eval exp="tf.voice = kag.se[1].status"][ws buf=1 canskip=false]
+[wait time=120 canskip=false][s]
