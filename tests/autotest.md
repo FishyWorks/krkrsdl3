@@ -116,6 +116,25 @@ python -B tests/kag3_demo.py --exe out/full/Release/krkrsdl3.exe --data out/kag3
 - Ham 运行原菜单和问候，在副本的 `1.ks` 末尾追加检查点。通过 Ham 的快捷存读接口写入 500 号 BMP，随系统文件复制给新进程。标题从四项变为五项，系统变量从 79 改为 93，读档后保留 93，历史恢复且剧情分数从 41 前进到 42。单引擎写读共两次，加入 Z 后两次写入与四次读取共六次。
 - Demo 把原样 `data-demo` 覆盖到上述 Z 版 KAG3 模板副本，替换上游构建使用的 SDL2 模板。选择英文 KAG 介绍，使用跳读，先提交错误答案再输入正确乘积。核对 17 个雪花对象和计时器的启用与释放，最后从内部链接返回六项菜单。每个进程限时 90 秒，其他场景仍为 20 秒。只测这条路线，未触发外部网址。
 
+#### 两部公开作品的指定路线
+
+输入目录仅保留下表所列版本中的 `.ks`、`.tjs`、`.asd`、`.png`、`.bmp`、`.jpg`、`.tlg` 文件，扩展名忽略大小写。保留上游原始字节和路径大小写，排除 `bgm/`、`sound/`。使用有权测试的本地副本，脚本会在执行前校验目录摘要。仓库不提供作品文件。
+
+| 参数 | 来源 | 目录和额外筛选 |
+|---|---|---|
+| `haunting` | [The Haunting · 76fc97e](https://github.com/xhuang6/The_Haunting/tree/76fc97e3b82e62d6caa8a8524bf10eac66c274fd) | `Data/`，141 个文件 |
+| `yozakura` | [落樱约定 · 913c32c](https://github.com/bakaxh/Yozakura-Luminoir/tree/913c32c328406bedf061e3f23403cee4cdf4bd0c) | `data/`，排除 `fgimage/`，`rule/` 仅保留 `ysr036.png`，89 个文件 |
+
+```sh
+python -B tests/kag3_works.py haunting --exe out/full/Release/krkrsdl3.exe --data out/haunt-76fc97e/Data
+python -B tests/kag3_works.py yozakura --exe out/full/Release/krkrsdl3.exe --data out/yoza-913c32c/data
+```
+
+两项均在独立副本里用静音 WAV 占位，通过剧本链接处理函数选择菜单。用例只执行指定路线，不验证原版音频、外部二进制插件或全部按钮。
+
+- The Haunting 将混合编码的非 ASCII 脚本转为 UTF-16，存档重定向到独立目录。依次选择 Start、Accept、Corbitt's House、Leave、Report、Yes，检查坏结局、制作名单和返回主菜单。
+- 落樱约定替换三个脚本中的音频后缀，在已发布的第一章末尾追加停止标签。检查标题、自定义存读菜单的 8 个槽位和 19 个链接、章节工具栏和 16 次等待。用 KAG 接口跳过确认框写入 0 号档，在新进程核对读档列表后恢复，再次抵达章节末尾。读档前后检查槽位内容和修改时间。
+
 #### 多通道暂停与恢复
 
 在同一播放设备上检查单路暂停。无需 KAG 数据，使用 SDL disk 和合成测试信号。
