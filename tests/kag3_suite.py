@@ -17,7 +17,7 @@ MARKERS = (("bgm/bed", 100), ("sound/effect", 60), ("sound/voice", 36))
 MARKER_FRAMES = 13230
 # The short clip reaches EOF in the very first 125 ms decode unit.
 WAVE_FRAMES = {"wave": MARKER_FRAMES, "wave-short": 3300}
-SCENES = ("semantics", "layout", "modes", "layers", "audio", "video", "plugins", *WAVE_FRAMES)
+SCENES = ("semantics", "complex", "layout", "modes", "layers", "wipe", "audio", "video", "plugins", *WAVE_FRAMES)
 SLOTS = ("data0.kdt", "data1.kdt", "data2.bmp", "data3.bmp")
 
 
@@ -49,10 +49,15 @@ def prepare(data, game, story, reference):
         bitmap(game / "bgimage/coast.bmp", 640, 480, [(0, 0, 255), (255, 0, 0)])
     elif story == "semantics":
         shutil.copyfile(FIXTURES / "bad.ks", game / "scenario/bad.ks")
-    elif story == "layers":
+    elif story == "complex":
+        shutil.copyfile(FIXTURES / "ledger.ks", game / "scenario/ledger.ks")
+    elif story in ("layers", "wipe"):
         for file, tone in (("night", 32), ("day", 192)):
             bitmap(game / f"bgimage/{file}.bmp", 640, 480, [(tone,) * 3])
-        bitmap(game / "image/key.bmp", 240, 36, [(20, 80, 160), (30, 160, 80), (170, 60, 60)])
+        if story == "wipe":
+            bitmap(game / "rule/halves.bmp", 640, 480, [(0, 0, 0), (255, 255, 255)])
+        else:
+            bitmap(game / "image/key.bmp", 240, 36, [(20, 80, 160), (30, 160, 80), (170, 60, 60)])
     elif story == "audio":
         # Synthetic channel markers only. The voice slot uses a third test signal.
         for path, period in MARKERS:

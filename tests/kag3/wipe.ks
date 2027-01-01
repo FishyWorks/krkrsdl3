@@ -1,0 +1,10 @@
+*start
+[image layer=base storage=night.bmp]
+[image layer=base page=back storage=day.bmp]
+[eval exp="tf.started = System.getTickCount()"]
+[trans layer=base method=universal rule=halves.bmp vague=8 time=700 children=false][wt canskip=false]
+[eval exp="tf.white = kag.fore.base.getMainPixel(8, 8)"]
+[image layer=base page=back storage=night.bmp]
+[eval exp="tf.started = System.getTickCount()"]
+[trans layer=base method=scroll from=left time=500 children=false][wt canskip=false]
+[s]

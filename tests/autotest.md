@@ -60,15 +60,17 @@ Z 侧在模板副本加入 `AfterInit.tjs`，通过 KAG 的 `onPrimaryClick` 和
 python -B tests/kag3_suite.py --exe out/full/Release/krkrsdl3.exe --data out/kag3-1f3ab309106d210e3169bbbe0fb4e066ae463b42/data
 ```
 
-默认运行 14 项。Windows 追加 `--krkrz out/krkrz_20171225` 后共 31 项。可在命令末尾用 `--only saves layout` 等组合选项缩小范围。每个读取进程只拿一份槽位副本，写入进程一次生成四个槽位。
+默认运行 16 项。Windows 追加 `--krkrz out/krkrz_20171225` 后共 35 项。可在命令末尾用 `--only saves layout` 等组合选项缩小范围。每个读取进程只拿一份槽位副本，写入进程一次生成四个槽位。
 
 | 选项 | 验收条件 | Z 对照 |
 |---|---|---|
 | `saves` | 检查 c、z 两种 KDT 头和 8、24 位 BMP 的尺寸、色块及内嵌数据偏移。重启后恢复到 chapter.ks 的渡し場，栈深 1，变量 41，输出「港」。返回 first.ks 后栈深 0，变量 42。读取前后槽位摘要、修改时间不变 | 自读及双向互读 |
 | `semantics` | 嵌套宏、带空格参数、缺省值和条件求值产生「青 空A既定B」与 22。bad.ks 的未闭合引号必须在第 3 行被拒绝 | 同一组断言 |
-| `layout` | 字号 32，注音「うみ」在「海」后清空，换行与历史匹配，文字延迟按 25 → 0 → 25 切换 | 同一组状态断言 |
+| `complex` | 注册再移除自定义标签，捕获动态脚本异常。两层调用、嵌套宏和参数求值产生「入1青 空2青 空2出1戻0」与 23 | 同一组断言 |
+| `layout` | 26 号斜体复位为 24 号常规，再设字号 32，注音「うみ」在「海」后清空，换行与历史匹配，文字延迟按 25 → 0 → 25 切换 | 同一组状态断言 |
 | `modes` | 自动越过行末和页末等待，取消后停住，再跳过到停止标签并退出跳过模式 | 同一组断言 |
 | `layers` | 观察到交叉淡化等待，结束后核对底图像素、可见按钮与单次命中 | Z 调用链接处理，SDL3 注入点击 |
+| `wipe` | 黑白规则转场接左侧滚动，检查两次等待和结束像素。SDL3 另查中间帧方向与半透明消息框的合成像素 | 等待及结束状态 |
 | `audio` | BGM、SE0、SE1 依次播放并等待结束。SE1 用测试信号模拟语音槽。磁盘录音须按顺序收到 132、220、367 个正沿 | 仅 SDL3 |
 | `video` | 两秒 AVI 经 FFmpeg rawvideo 解码，图层像素随播放改变，进度前进，`[wv]` 后停止 | 仅 SDL3 |
 | `plugins` | 剧本内调用 dirlist 列目录、util_generic 求摘要、PackinOne 写入并读回数组 | 仅 SDL3 |
@@ -84,6 +86,16 @@ python -B tests/kag3_suite.py --exe out/full/Release/krkrsdl3.exe --only wave wa
 检查命令退出码和 `out/suite-*/results.json`。脚本在单项断言失败后继续其余独立测试，全部通过才退出 0。`state.txt` 的 `DONE` 只表示脚本完成，仍需通过宿主的文件、解码器和音频检查。音频要求 SDL disk 输出为 S16LE 双声道 44100 Hz，查看 `audio.raw` 和 `cycles.json` 可区分状态切换正常但实际静音或缺段的情况。
 
 SDL3 的 `sdl-layout/text.png`、`sdl-layers/button.png` 供复查。这组测试不判定跨引擎字形一致性、实体设备输出或真实作品兼容率。
+
+#### 旧测试存档
+
+使用同一份固定版本的 KAG3 模板。旧档用本机可信的 `kag3.py` 和 `kag3_suite.py` 成功运行目录，后者应包含 `saves`。将示例路径换成实际输出。不要传入未知来源的游戏存档。
+
+```sh
+python -B tests/kag3_migrate.py --exe out/full/Release/krkrsdl3.exe --data out/kag3-1f3ab309106d210e3169bbbe0fb4e066ae463b42/data --base-run out/kag3-OLD --suite-run out/suite-OLD
+```
+
+脚本在新目录读取五种槽位副本，比较默认路线与旧记录，按扩展场景的断言核对其余四档，检查读取前后的文件摘要和修改时间。此项只验证这些剧本的旧档。
 
 #### 多通道暂停与恢复
 
