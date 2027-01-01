@@ -26,6 +26,24 @@ python -B tests/regression.py --exe out/full/Release/krkrsdl3.exe --disk-audio
 - 画面与输入覆盖转场中间帧、两个主图层的取景与混合、缩放和全屏状态切换、模拟 ZoomView 回调、点击及关闭次窗口。实际 DPI 和移动端触摸需单独验证。
 - 脚本与存储覆盖 KAG 错误行、目录枚举、PBD、LZ4、最小 PSB v4、同槽位隔离、嵌入与外置缩略图。读档时颠倒两个目录的顺序，并校验文件时间和摘要。
 
+### KAG3 模板与跨进程读档
+
+使用 [krkrz/kag3 固定版本的 ZIP](https://github.com/krkrz/kag3/archive/1f3ab309106d210e3169bbbe0fb4e066ae463b42.zip)，解压后把原始 `data` 目录传给 `--data`。保留日文文件名和原始换行。使用干净的程序目录，避免旁边的补丁包或初始化脚本改变结果。
+
+```sh
+python -B tests/kag3.py --exe out/full/Release/krkrsdl3.exe --data out/kag3-1f3ab309106d210e3169bbbe0fb4e066ae463b42/data
+```
+
+脚本校验模板目录摘要，在独立的 `out/kag3-*/` 下运行三个软件离屏进程。原样模板使用独立存档目录。后两个进程只在副本中换入 `tests/kag3/` 的剧本，共用本轮的 0 号槽位。
+
+| 进程 | 检查内容 |
+|---|---|
+| `template` | KAG 3.32 stable rev. 2 使用内置解析器执行到 `*start`，历史行显示「こんにちは。」 |
+| `save` | 点击翻页，跨文件调用后返回，检查宏、台词、两个链接和分数 7，保存后点击「海へ」到达「海の駅」，分数 17 |
+| `load` | 从分数 −1 的入口读档，恢复同一选择页，点击「山へ」到达「山の駅」，分数 27 |
+
+每个进程的 `state.txt` 记录插件、标签、帧摘要和断言。检查退出码和完成标记后，比较读档前后的选择页 PNG、槽位内容摘要和修改时间。不同剧情画面须可区分。失败时查对应的 `runner.log` 和 `console.log`。固定字体下的字形、存档菜单操作和其他引擎的存档互读需要另外验证。
+
 ### 插件与可见窗口
 
 插件冒烟会在全新进程中检查错误模块名、字节序常量、UTF-16LE 摘要、DrawDeviceD2D 尺寸、KAGParserExb 替换和 KAG 标签跳转。
