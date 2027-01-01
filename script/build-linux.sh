@@ -1,3 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
 echo "[1/2] Configuring CMake..."
 cmake --preset="Linux Config"
 echo
