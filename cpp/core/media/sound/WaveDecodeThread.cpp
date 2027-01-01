@@ -228,8 +228,7 @@ void TVPWakeDecodeSoundBuffer()
 //---------------------------------------------------------------------------
 // DirectSound management
 //---------------------------------------------------------------------------
-static bool TVPPrimaryBufferPlayingByProgram = false;
-bool TVPPrimarySoundBufferPlaying = false;
+static std::atomic_bool TVPPrimaryBufferPlayingByProgram{false};
 bool TVPDirectSoundShutdown = false;
 bool TVPDeferedSettingAvailable = false;
 //---------------------------------------------------------------------------
@@ -238,10 +237,7 @@ void TVPEnsurePrimaryBufferPlay()
     if (!TVPControlPrimaryBufferRun)
         return;
     TVPInitDirectSound();
-    if (!TVPPrimaryBufferPlayingByProgram)
-    {
-        TVPPrimaryBufferPlayingByProgram = true;
-    }
+    TVPPrimaryBufferPlayingByProgram = true;
 }
 //---------------------------------------------------------------------------
 void TVPMakeSilentWave(void* dest, tjs_int count, const tTVPWaveFormat* format)
@@ -400,6 +396,7 @@ void tTVPWaveSoundBufferThread::ReschedulePendingLabelEvent(tjs_int tick)
 #define TVP_WSB_THREAD_SLEEP_TIME 60
 void tTVPWaveSoundBufferThread::Execute(void)
 {
+    bool primaryPlaying = false;
     while (!GetTerminated())
     {
         // thread loop for playing thread
@@ -409,19 +406,16 @@ void tTVPWaveSoundBufferThread::Execute(void)
         { // thread-protected
             tTJSCriticalSectionHolder holder(TVPWaveSoundBufferVectorCS);
 
-            if (TVPPrimaryBufferPlayingByProgram != TVPPrimarySoundBufferPlaying)
+            const bool requested = TVPPrimaryBufferPlayingByProgram.load();
+            if (requested != primaryPlaying)
             {
-                TVPPrimarySoundBufferPlaying = TVPPrimaryBufferPlayingByProgram;
+                primaryPlaying = requested;
+                // Pause secondary buffers as well to prevent underruns on iOS/OpenAL.
                 std::vector<iTVPDecodeSoundBuffer*>::iterator i;
                 for (i = TVPWaveSoundBufferVector.begin(); i != TVPWaveSoundBufferVector.end(); i++)
                 {
                     if ((*i)->ThreadCallbackEnabled)
-                        (*i)->SetBufferPaused(!TVPPrimaryBufferPlayingByProgram); // for
-                                                                                  // preventing
-                                                                                  // buffer runs
-                                                                                  // out on iOS'
-                                                                                  // OpenAL
-                                                                                  // implement
+                        (*i)->SetBufferPaused(!primaryPlaying);
                 }
             }
 
@@ -435,7 +429,7 @@ void tTVPWaveSoundBufferThread::Execute(void)
                 }
             }
 
-            if (TVPPrimarySoundBufferPlaying && time - LastFilledTick >= TVP_WSB_THREAD_SLEEP_TIME)
+            if (primaryPlaying && time - LastFilledTick >= TVP_WSB_THREAD_SLEEP_TIME)
             {
                 std::vector<iTVPDecodeSoundBuffer*>::iterator i;
                 for (i = TVPWaveSoundBufferVector.begin(); i != TVPWaveSoundBufferVector.end(); i++)

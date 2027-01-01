@@ -24,7 +24,6 @@ void TVPAddDecodeSoundBuffer(iTVPDecodeSoundBuffer* buf);
 void TVPRemoveDecodeSoundBuffer(iTVPDecodeSoundBuffer* buf);
 void TVPWakeDecodeSoundBuffer();
 
-extern bool TVPPrimarySoundBufferPlaying;
 extern bool TVPDirectSoundShutdown;
 extern bool TVPDeferedSettingAvailable;
 void TVPEnsurePrimaryBufferPlay();

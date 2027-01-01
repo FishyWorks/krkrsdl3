@@ -14,7 +14,10 @@ from movie_fixture import movie
 
 FIXTURES = kag3.TESTS / "kag3"
 MARKERS = (("bgm/bed", 100), ("sound/effect", 60), ("sound/voice", 36))
-SCENES = ("semantics", "layout", "modes", "layers", "audio", "video", "plugins", "wave")
+MARKER_FRAMES = 13230
+# The short clip reaches EOF in the very first 125 ms decode unit.
+WAVE_FRAMES = {"wave": MARKER_FRAMES, "wave-short": 3300}
+SCENES = ("semantics", "layout", "modes", "layers", "audio", "video", "plugins", *WAVE_FRAMES)
 SLOTS = ("data0.kdt", "data1.kdt", "data2.bmp", "data3.bmp")
 
 
@@ -24,18 +27,18 @@ def bitmap(path, width, height, colors):
     path.write_bytes(struct.pack("<2sI4xIIiiHH24x", b"BM", 54 + len(pixels), 54, 40, width, height, 1, 24) + pixels)
 
 
-def marker(path, period):
+def marker(path, period, frames=MARKER_FRAMES):
     with wave.open(str(path), "wb") as stream:
         stream.setparams((1, 2, 44100, 0, "NONE", ""))
         high = struct.pack("<h", 8000) * (period // 2)
         low = struct.pack("<h", -8000) * (period // 2)
-        stream.writeframes((high + low) * (13230 // period))
+        stream.writeframes((high + low) * (frames // period))
 
 
 def prepare(data, game, story, reference):
-    if story == "wave":
+    if story in WAVE_FRAMES:
         shutil.copytree(kag3.TESTS / "smoke", game)
-        marker(game / "bed.wav", MARKERS[0][1])
+        marker(game / "bed.wav", MARKERS[0][1], WAVE_FRAMES[story])
         return
     shutil.copytree(data, game)
     shutil.copyfile(FIXTURES / (story + ".ks"), game / "scenario/first.ks")
@@ -84,7 +87,7 @@ def verify_slot(path, index):
             raise RuntimeError(f"unexpected thumbnail color at {x}: {bgr.hex()}")
 
 
-def verify_audio(dest, markers):
+def verify_audio(dest, markers, frames=MARKER_FRAMES):
     if "format=S16LE channels=2 freq=44100" not in kag3.read_text(dest / "console.log"):
         raise RuntimeError("expected SDL disk S16LE stereo 44100 Hz")
     # Count rising edges in each burst. A 150 ms gap separates channels.
@@ -100,7 +103,7 @@ def verify_audio(dest, markers):
             if i - last > 1:
                 bursts[-1] += 1
             last = i
-    expected = [13230 // period for _, period in markers]
+    expected = [frames // period for _, period in markers]
     print("PCM cycles", bursts)
     (dest / "cycles.json").write_text(json.dumps(bursts) + "\n", encoding="utf-8")
     if bursts != expected:
@@ -110,9 +113,9 @@ def verify_audio(dest, markers):
 def execute(engine, exe, game, dest, case):
     if engine == "z":
         kag3.run_krkrz(exe, game, dest, case)
-    elif case == "wave":
+    elif case in WAVE_FRAMES:
         kag3.run(exe, game, dest, dest, case=case, harness="harness_wave.tjs", disk_audio=True)
-        verify_audio(dest, MARKERS[:1])
+        verify_audio(dest, MARKERS[:1], WAVE_FRAMES[case])
     else:
         kag3.run(exe, game, dest, dest, case=case, harness="kag3/suite.tjs", disk_audio=case == "audio")
         if case == "audio":
@@ -143,7 +146,7 @@ def main():
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--exe", type=Path, required=True)
-    parser.add_argument("--data", type=Path, help="pinned KAG3 data directory (optional for --only wave)")
+    parser.add_argument("--data", type=Path, help="pinned KAG3 data directory (optional for wave and wave-short)")
     parser.add_argument("--out", type=Path, default=kag3.TESTS.parent / "out")
     parser.add_argument("--krkrz", type=Path, help="Windows 1.4.0r2 folder for optional reference runs")
     parser.add_argument("--only", nargs="+", choices=["saves", *SCENES])
@@ -151,7 +154,8 @@ def main():
     root = args.out.resolve() / f"suite-{uuid4().hex}"
     if args.data and args.data.resolve() in root.parents:
         parser.error("--out must be outside the template data directory")
-    if args.only != ["wave"] and (not args.data or kag3.data_hash(args.data) != kag3.DATA_SHA256):
+    wave_only = args.only and all(case in WAVE_FRAMES for case in args.only)
+    if not wave_only and (not args.data or kag3.data_hash(args.data) != kag3.DATA_SHA256):
         parser.error(f"expected unmodified data/ from krkrz/kag3@{kag3.REVISION}")
     if args.krkrz and sys.platform != "win32":
         parser.error("--krkrz requires Windows")
@@ -179,7 +183,7 @@ def main():
         if args.only and story not in args.only:
             continue
         for engine, exe in engines.items():
-            if engine == "z" and story in ("audio", "video", "plugins", "wave"):
+            if engine == "z" and story in ("audio", "video", "plugins", *WAVE_FRAMES):
                 continue
             name = engine + "-" + story
             game = root / "games" / name

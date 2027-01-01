@@ -60,7 +60,7 @@ Z 侧在模板副本加入 `AfterInit.tjs`，通过 KAG 的 `onPrimaryClick` 和
 python -B tests/kag3_suite.py --exe out/full/Release/krkrsdl3.exe --data out/kag3-1f3ab309106d210e3169bbbe0fb4e066ae463b42/data
 ```
 
-默认运行 13 项。Windows 追加 `--krkrz out/krkrz_20171225` 后共 30 项。可在命令末尾用 `--only saves layout` 等组合选项缩小范围。每个读取进程只拿一份槽位副本，写入进程一次生成四个槽位。
+默认运行 14 项。Windows 追加 `--krkrz out/krkrz_20171225` 后共 31 项。可在命令末尾用 `--only saves layout` 等组合选项缩小范围。每个读取进程只拿一份槽位副本，写入进程一次生成四个槽位。
 
 | 选项 | 验收条件 | Z 对照 |
 |---|---|---|
@@ -73,11 +73,12 @@ python -B tests/kag3_suite.py --exe out/full/Release/krkrsdl3.exe --data out/kag
 | `video` | 两秒 AVI 经 FFmpeg rawvideo 解码，图层像素随播放改变，进度前进，`[wv]` 后停止 | 仅 SDL3 |
 | `plugins` | 剧本内调用 dirlist 列目录、util_generic 求摘要、PackinOne 写入并读回数组 | 仅 SDL3 |
 | `wave` | 不加载 KAG，直接用 WaveSoundBuffer 首次播放约 300 ms 的同一段 BGM 标记，必须收到 132 个正沿 | 仅 SDL3 |
+| `wave-short` | 同一播放器首次播放约 75 ms 的短音效，首个 125 ms 解码单元已到文件末尾，仍须收到 33 个正沿 | 仅 SDL3 |
 
-单独排查首次播放时无需模板，可重复执行下面的命令，每次使用新进程。
+单独排查首次播放时无需模板。每个用例在新进程中播放一次，可重复执行下面的命令核对间歇性缺段。
 
 ```sh
-python -B tests/kag3_suite.py --exe out/full/Release/krkrsdl3.exe --only wave
+python -B tests/kag3_suite.py --exe out/full/Release/krkrsdl3.exe --only wave wave-short
 ```
 
 检查命令退出码和 `out/suite-*/results.json`。脚本在单项断言失败后继续其余独立测试，全部通过才退出 0。`state.txt` 的 `DONE` 只表示脚本完成，仍需通过宿主的文件、解码器和音频检查。音频要求 SDL disk 输出为 S16LE 双声道 44100 Hz，查看 `audio.raw` 和 `cycles.json` 可区分状态切换正常但实际静音或缺段的情况。

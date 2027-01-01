@@ -12,6 +12,7 @@ while (wav.status == "play" && System.getTickCount() - start < 1800)
 var elapsed = System.getTickCount() - start;
 AutoTest.pump(5);
 var report = "first=" + firstStatus + " last=" + wav.status + " elapsed=" + elapsed + "ms\n";
-report += firstStatus == "play" && wav.status == "stop" ? "DONE wave\n" : "FAIL playback state\n";
+report += firstStatus == "play" && wav.status == "stop"
+    ? "DONE " + System.getArgument("-kag-case") + "\n" : "FAIL playback state\n";
 AutoTest.write(System.getArgument("-at_out") + "/state.txt", report);
 AutoTest.quit();

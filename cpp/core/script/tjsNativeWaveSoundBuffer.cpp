@@ -1365,35 +1365,21 @@ bool tTJSNI_WaveSoundBuffer::FillL2Buffer(bool firstwrite, bool fromdecodethread
             L2BufferDecodedSamplesInUnit[i] = 0;
     }
 
+    if (L2BufferEnded)
+        return false;
+
     {
-        bool retflag = false;
-        {
-            tTJSCriticalSectionHolder holder(L2BufferRemainCS);
-            if (L2BufferRemain == L2BufferUnits)
-                retflag = true;
-        }
-        if (!retflag)
-            UpdateFilterChain();
-        if (retflag)
+        tTJSCriticalSectionHolder holder(L2BufferRemainCS);
+        if (L2BufferRemain == L2BufferUnits)
             return false;
     }
 
-    if (L2BufferEnded)
-    {
-        L2BufferSegmentQueues[L2BufferWritePos].Clear();
-        L2BufferDecodedSamplesInUnit[L2BufferWritePos] = 0;
-    }
-    else
-    {
-        L2BufferSegmentQueues[L2BufferWritePos].Clear();
-        tjs_uint decoded = Decode(L2BufferWritePos * L2AccessUnitBytes + Level2Buffer,
-                                  AccessUnitSamples, L2BufferSegmentQueues[L2BufferWritePos]);
-
-        if (decoded < (tjs_uint)AccessUnitSamples)
-            L2BufferEnded = true;
-
-        L2BufferDecodedSamplesInUnit[L2BufferWritePos] = decoded;
-    }
+    UpdateFilterChain();
+    L2BufferSegmentQueues[L2BufferWritePos].Clear();
+    tjs_uint decoded = Decode(L2BufferWritePos * L2AccessUnitBytes + Level2Buffer,
+                              AccessUnitSamples, L2BufferSegmentQueues[L2BufferWritePos]);
+    L2BufferEnded = decoded < (tjs_uint)AccessUnitSamples;
+    L2BufferDecodedSamplesInUnit[L2BufferWritePos] = decoded;
 
     L2BufferWritePos++;
     if (L2BufferWritePos >= L2BufferUnits)
@@ -1407,10 +1393,17 @@ bool tTJSNI_WaveSoundBuffer::FillL2Buffer(bool firstwrite, bool fromdecodethread
     return true;
 }
 //---------------------------------------------------------------------------
-void tTJSNI_WaveSoundBuffer::PrepareToReadL2Buffer(bool firstread)
+bool tTJSNI_WaveSoundBuffer::PrepareToReadL2Buffer()
 {
-    if (L2BufferRemain == 0 && !L2BufferEnded)
-        FillL2Buffer(firstread, false);
+    {
+        tTJSCriticalSectionHolder holder(L2BufferRemainCS);
+        if (L2BufferRemain > 0)
+            return true;
+    }
+
+    // A worker may have published the last unit while we waited for the decoder.
+    tTJSCriticalSectionHolder holder(L2BufferCS);
+    return L2BufferRemain > 0 || FillL2Buffer(false, false);
 }
 //---------------------------------------------------------------------------
 tjs_uint tTJSNI_WaveSoundBuffer::ReadL2Buffer(void* buffer, tTVPWaveSegmentQueue& segments)
@@ -1479,8 +1472,6 @@ bool tTJSNI_WaveSoundBuffer::FillBuffer(bool firstwrite, bool allowpause)
         return true;
     if (!BufferPlaying)
         return true;
-    if (!TVPPrimarySoundBufferPlaying)
-        return true;
 
     // check paused state
     if (allowpause)
@@ -1504,11 +1495,28 @@ bool tTJSNI_WaveSoundBuffer::FillBuffer(bool firstwrite, bool allowpause)
         }
     }
 
-    // check decoder thread status
-    tjs_int bufferremain;
+    if (!firstwrite)
     {
-        tTJSCriticalSectionHolder holder(L2BufferRemainCS);
-        bufferremain = L2BufferRemain;
+        ResetLastCheckedDecodePos();
+        if (SoundBuffer->GetRemainBuffers() >= TVPAL_BUFFER_COUNT)
+            return true;
+    }
+
+    // Decoder EOF can precede playback by the entire L2 queue. Only stop
+    // after both the decoded units and the device queue have drained.
+    if (!PrepareToReadL2Buffer())
+    {
+        if (SoundBuffer->GetRemainBuffers() == 0)
+        {
+            FlushAllLabelEvents();
+            SoundBuffer->Pause();
+            ResetSamplePositions();
+            DSBufferPlaying = false;
+            BufferPlaying = false;
+            if (LoopManager)
+                LoopManager->SetPosition(0);
+        }
+        return true;
     }
 
     // check buffer playing position
@@ -1533,27 +1541,7 @@ bool tTJSNI_WaveSoundBuffer::FillBuffer(bool firstwrite, bool allowpause)
     }
     else
     {
-        ResetLastCheckedDecodePos(/*pp*/);
-        if (L2BufferEnded)
-        {
-            if (SoundBuffer->GetRemainBuffers() == 0)
-            {
-                FlushAllLabelEvents();
-                SoundBuffer->Pause();
-                ResetSamplePositions();
-                DSBufferPlaying = false;
-                BufferPlaying = false;
-                if (LoopManager)
-                    LoopManager->SetPosition(0);
-                return true;
-            }
-        }
         writepos = SoundBufferWritePos * AccessUnitBytes;
-        if (SoundBuffer->GetRemainBuffers() >= TVPAL_BUFFER_COUNT)
-        {
-            return true;
-        }
-
         segment = L1BufferSegmentQueues + SoundBufferWritePos;
         bufferdecodesamplepos = L1BufferDecodeSamplePos + SoundBufferWritePos;
         SoundBufferWritePos++;
@@ -1561,23 +1549,7 @@ bool tTJSNI_WaveSoundBuffer::FillBuffer(bool firstwrite, bool allowpause)
             SoundBufferWritePos = 0;
     }
 
-    // SoundBufferPrevReadPos = pp;
-
-    // decode
-    if (bufferremain > 1) // buffer is ready
-    {
-        // with no locking operations
-        FillDSBuffer(writepos, *segment);
-    }
-    else
-    {
-        PrepareToReadL2Buffer(false); // complete decoding before reading from L2
-
-        {
-            tTJSCriticalSectionHolder l2holder(L2BufferCS);
-            FillDSBuffer(writepos, *segment);
-        }
-    }
+    FillDSBuffer(writepos, *segment);
 
     // insert labels into LabelEventQueue and sort
     const std::deque<tTVPWaveLabel>& labels = segment->GetLabels();
@@ -1731,7 +1703,8 @@ void tTJSNI_WaveSoundBuffer::StartPlay()
         // reset filter chain
         ResetFilterChain();
 
-        // fill sound buffer with some first samples
+        // Prime synchronously before Play, even if the playback thread has
+        // not yet observed the primary buffer start request.
         BufferPlaying = true;
         FillL2Buffer(true, false);
         FillBuffer(true, false);
