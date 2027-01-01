@@ -17,7 +17,7 @@ MARKERS = (("bgm/bed", 100), ("sound/effect", 60), ("sound/voice", 36))
 MARKER_FRAMES = 13230
 # The short clip reaches EOF in the very first 125 ms decode unit.
 WAVE_FRAMES = {"wave": MARKER_FRAMES, "wave-short": 3300}
-SCENES = ("semantics", "complex", "layout", "modes", "layers", "wipe", "audio", "video", "plugins", *WAVE_FRAMES)
+SCENES = ("semantics", "complex", "layout", "modes", "layers", "wipe", "blend", "audio", "video", "plugins", *WAVE_FRAMES)
 SLOTS = ("data0.kdt", "data1.kdt", "data2.bmp", "data3.bmp")
 
 
@@ -66,7 +66,7 @@ def prepare(data, game, story, reference):
         (game / "video/clip.avi").write_bytes(movie(False))
 
 
-def verify_slot(path, index):
+def verify_slot(path, index, *, fresh=False):
     data = path.read_bytes()
     if index < 2:
         if not data.startswith(b"\xfe\xfe" + bytes([index + 1]) + b"\xff\xfe"):
@@ -88,8 +88,16 @@ def verify_slot(path, index):
         if depth == 8:
             pos = 54 + data[pos] * 4
         bgr = data[pos:pos+3]
+        if fresh and depth == 24 and bgr[channel] != 128:
+            raise RuntimeError(f"incorrect 24-bit panel blend at {x}: {bgr.hex()}")
         if bgr[channel] < 100 or sum(bgr) != bgr[channel]:
             raise RuntimeError(f"unexpected thumbnail color at {x}: {bgr.hex()}")
+    if fresh and depth == 24:
+        # Z's strict linear filter spans the boundary at the center column.
+        for row, expected in ((0, (129, 0, 126)), (40, (65, 0, 63))):
+            pos = offset + stride * row + 66 * 3
+            if data[pos:pos+3] != bytes(expected):
+                raise RuntimeError(f"incorrect thumbnail edge at row {row}: {data[pos:pos+3].hex()}")
 
 
 def disk_samples(dest):
@@ -134,7 +142,7 @@ def execute(engine, exe, game, dest, case):
                 raise RuntimeError("FFmpeg raw video decoder not confirmed")
     if case == "write":
         for index, filename in enumerate(SLOTS):
-            verify_slot(dest / filename, index)
+            verify_slot(dest / filename, index, fresh=True)
 
 
 def load_slot(engine, exe, game, dest, source, index):

@@ -1222,6 +1222,18 @@ bool iTVPBaseBitmap::StretchBlt(tTVPRect cliprect,
     if (cr.bottom > h)
         cr.bottom = h;
 
+    // Strict linear reduction filters the entire source footprint of each
+    // output pixel. The fast two-sample path aliases thin lines and edges.
+    if (mode == stLinear && method == bmCopy && opa == 255 && !hda && ref != this &&
+        ref->Is32BPP() && dw > 0 && dh > 0 && rw >= dw && rh >= dh &&
+        refrect.left >= 0 && refrect.top >= 0 && refrect.right <= refw && refrect.bottom <= refh &&
+        destrect.included_in(cr))
+    {
+        Independ(); // Detach shared storage before resampling worker threads start.
+        TVPResampleImage(cr, this, destrect, ref, refrect, type, typeopt, method, opa, hda);
+        return true;
+    }
+
     if (cr.left > destrect.left)
     {
         refrect.left += (float)rw / dw * (cr.left - destrect.left);

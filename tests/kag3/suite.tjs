@@ -92,7 +92,7 @@ function wipe(c) {
         record("frame " + frame.getMainPixel(x, 8) + "/" + frame.getMainPixel(y, 8));
         check(frame.getMainPixel(x, 8) == 0xc0c0c0 && frame.getMainPixel(y, 8) == 0x202020,
               "transition direction");
-        check(frame.getMainPixel(x, 60) == 0x5f5f5f && frame.getMainPixel(y, 60) == 0x0f0f0f,
+        check(frame.getMainPixel(x, 60) == 0x606060 && frame.getMainPixel(y, 60) == 0x101010,
               "translucent message frame");
         invalidate frame;
 @endif
@@ -105,10 +105,61 @@ function wipe(c) {
           "rule wipe followed by scroll");
     global.done = true;
 }
+function blend() {
+    // Keep the source grayscale so RGB storage order cannot affect the probe.
+    var base = kag.fore.base;
+    var panel = new Layer(kag, base);
+    panel.setSize(640, 480);
+    panel.setImageSize(640, 480);
+    panel.type = ltAddAlpha;
+    panel.visible = true;
+    var thumb = new Layer(kag, base);
+    thumb.setImageSize(133, 99);
+    thumb.face = dfAlpha;
+    var alphas = [0, 1, 2, 64, 127, 128, 129, 192, 254, 255];
+    for (var row = 0; row < 2; row++) {
+        var dest = row == 0 ? 255 : 192;
+        var src = row == 0 ? 0 : 26;
+        base.fillRect(0, 0, 640, 480, 0xff000000 + dest * 0x010101);
+        for (var i = 0; i < alphas.count; i++) {
+            var alpha = alphas[i];
+            panel.fillRect(0, 0, 640, 480, (alpha << 24) + src * 0x010101);
+            kag.lockSnapshot();
+            {
+                var snapshot = kag.snapshotLayer;
+                thumb.stretchCopy(0, 0, 133, 99, snapshot, 0, 0, 640, 480, stLinear);
+                var expected = (src + dest - ((dest * alpha) >> 8)) * 0x010101;
+                var actual = snapshot.getMainPixel(100, 280);
+                if (actual != expected || thumb.getMainPixel(20, 58) != expected)
+                    throw "alpha=" + alpha + " snapshot=" + actual + " expected=" + expected;
+            }
+            kag.unlockSnapshot();
+        }
+    }
+    check(panel.type == ltAddAlpha, "20 additive alpha snapshots and thumbnails");
+    panel.fillRect(0, 0, 640, 480, 0xffffffff);
+    kag.lockSnapshot();
+    check(kag.snapshotLayer.getMainPixel(100, 280) == 0xffffff, "saturated additive blend");
+    kag.unlockSnapshot();
+    // Reduce a single row or column from a nonzero source origin.
+    base.fillRect(10, 10, 5, 5, 0xff000000);
+    base.fillRect(12, 12, 1, 1, 0xffffffff);
+    thumb.stretchCopy(2, 2, 1, 1, base, 10, 12, 5, 1, stLinear);
+    thumb.stretchCopy(3, 2, 1, 1, base, 12, 10, 1, 5, stLinear);
+    check(thumb.getMainPixel(2, 2) == 0x333333 && thumb.getMainPixel(3, 2) == 0x333333,
+          "single-axis linear reduction");
+    invalidate thumb;
+    invalidate panel;
+}
 function layout() {
     var h = kag.historyLayer;
     record("style " + tf.italic + " " + tf.custom + " " + tf.reset + " " + tf.wasItalic + " default " + kag.current.defaultFontSize);
     check(tf.italic && tf.custom == 26 && tf.reset == 24 && !tf.wasItalic, "font style and reset");
+    var m = kag.current;
+    record("layout " + m.lineLayerOriginX + "," + m.lineLayerOriginY + " base=" + m.lineLayerBase +
+           " font=" + m.lineLayer.font.face + " width=" + m.lineLayer.font.getTextWidth("月と星。"));
+    check(m.lineLayerOriginX == 8 && m.lineLayerOriginY == 84 && m.lineLayerBase == 44 &&
+          m.lineSpacing == 6 && m.lineSize == 32, "ruby and second line geometry");
     check(tf.speed === 25 && tf.fast === 0 && tf.normal === 25, "delay and nowait");
     check(kag.current.fontSize == 32 && tf.ruby === "うみ" && tf.after === "", "font and ruby");
     check(h.getLine(0) === "海" && h.getLine(1) === "月と星。", "line break and history");
@@ -193,6 +244,7 @@ function dispatchCase() {
     if (c.lastTagName != "s") throw "unexpected stop";
     if (name == "semantics") semantics();
     else if (name == "complex") complexCase(c);
+    else if (name == "blend") blend();
     else if (name == "layout") layout();
     else if (name == "audio") audioCase();
     else if (name == "plugins") {
