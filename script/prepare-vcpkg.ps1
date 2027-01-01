@@ -43,5 +43,6 @@ $version = & $tool version --disable-metrics
 if ($LASTEXITCODE -or -not ($version -match [regex]::Escape($tag))) {
     throw "Expected vcpkg tool $tag. Run $registry/bootstrap-vcpkg.bat -disableMetrics to restore it."
 }
-$env:VCPKG_ROOT = $registry
-Write-Host "VCPKG_ROOT=$registry (registry $revision, tool $tag)"
+# CMake 3 writes this path into a quoted include() in CMakeSystem.cmake.
+$env:VCPKG_ROOT = $registry.Replace('\', '/')
+Write-Host "VCPKG_ROOT=$env:VCPKG_ROOT (registry $revision, tool $tag)"
