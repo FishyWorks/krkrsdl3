@@ -25,7 +25,8 @@ def data_hash(folder):
     return digest.hexdigest()
 
 
-def run(exe, game, dest, saves, *, case=None, harness="harness_kag3.tjs", disk_audio=False, timeout=20):
+def run(exe, game, dest, saves, *, case=None, harness="harness_kag3.tjs", disk_audio=False,
+        timeout=20, renderer="software"):
     case = case or dest.name
     dest.mkdir(exist_ok=dest == saves)
     saves.mkdir(exist_ok=True)
@@ -34,10 +35,12 @@ def run(exe, game, dest, saves, *, case=None, harness="harness_kag3.tjs", disk_a
     cmd = [
         sys.executable, "-B", str(TESTS / "run.py"), "--exe", str(exe),
         "--game", str(game), "--harness", str(TESTS / harness),
-        "--window", "640x480", "--dummy", "--dump-last", "--out", str(dest),
+        "--window", "640x480", "--renderer", renderer, "--dump-last", "--out", str(dest),
         "--frames", "200000", "--timeout", str(timeout), "--arg", f"kag-case={case}",
         "--arg", f"save-dir={saves.as_posix()}",
     ]
+    if renderer == "software":
+        cmd.append("--dummy")
     env = os.environ.copy()
     if disk_audio:
         cmd.append("--nosound")

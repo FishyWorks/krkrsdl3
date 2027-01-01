@@ -88,6 +88,14 @@ python -B tests/kag3_suite.py --exe out/full/Release/krkrsdl3.exe --only wave wa
 
 SDL3 的 `sdl-layout/text.png`、`sdl-layers/button.png` 供复查。这组测试不判定跨引擎字形一致性、实体设备输出或真实作品兼容率。
 
+#### KAG 窗口与 E-mote
+
+```sh
+python -B tests/kag3_viewport.py --exe out/full/Release/krkrsdl3.exe --data out/kag3-1f3ab309106d210e3169bbbe0fb4e066ae463b42/data --gpu
+```
+
+默认使用软件渲染。追加 `--gpu` 需要可用的图形会话，同时检查 OpenGL 和 Vulkan 的启动日志，回退到软件渲染即失败。副本在 KAG 创建主图层前挂接 DrawDeviceD2Dm，第二个主图层通过 Motion.ResourceManager 和 Motion.Player 加载本地生成的 PSB v3 信号灯。检查首帧、透明边界、动作切换、卸载重载及 LayerExImage 的亮度操作。测试脚本实现 `ZoomView.resetScreenRect`，在原尺寸、半尺寸、全屏和还原后检查回调、截图投影与主图层点击。这里只覆盖该回调和自制模型。
+
 #### 旧测试存档与公开工程
 
 使用同一份固定版本的 KAG3 模板。旧档用本机可信的 `kag3.py` 和 `kag3_suite.py` 成功运行目录，后者应包含 `saves`。将示例路径换成实际输出。不要传入未知来源的游戏存档。
